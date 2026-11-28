@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A tick-step write of the clock drift calibration whose read-back fails is treated as a possible change:** the clock is set again as the new baseline, instead of the old offset being applied twice.
+- **Changes still waiting in a batch when a sensor is unloaded or removed are dropped** instead of being written to a removed entry or leaving a repair issue behind.
+- **A device-registry change (a BTHome device added or removed) no longer reloads a sensor while it is being flashed or its post-flash check is pending;** the reload follows when both have ended.
 - **After a flash the update entity stays "in progress" until the version check has finished,** and *Install* is refused meanwhile. This also applies to a check resumed after a Home Assistant restart.
 - **The clock sync sets the sensor to the time at the moment of the write,** not the time of the read.
 - **The clock drift calibration measures the time since the last set in UTC,** so a daylight saving change or a changed time zone no longer counts as drift.

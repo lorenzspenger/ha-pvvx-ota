@@ -56,6 +56,7 @@ REBOOT_QUIET = 30.0  # s without other connections after the reboot command
 REBOOT_WATCH = 30.0  # s to look for the first advertisement afterwards (log only)
 CLOCK_TIMEOUT = 5.0
 CALIB_TIMEOUT = 5.0
+RELOAD_RECHECK = 10.0  # seconds between looks at whether a postponed reload may go ahead
 BATCH_WINDOW = 2.0  # seconds: changes arriving within this window share one connection
 
 
@@ -99,6 +100,10 @@ class ConfigStore:
         self._unwatch: Callable[[], None] | None = None  # BTHome readings watched while encryption_changed is open
         self.first_read: asyncio.Task[None] | None = None  # the background first read of this setup (tests await it)
         self.session: FlashSession | None = None  # the flash (or the post-flash check) of this sensor that is under way
+        self._closed = False  # the entry was unloaded: a batch still waiting for its window is dropped
+        self._reload_wait: asyncio.Task[None] | None = (
+            None  # a reload postponed until the flash and its check have ended
+        )
 
     # -- state ---------------------------------------------------------
     @property
@@ -113,6 +118,37 @@ class ConfigStore:
     def flashing(self) -> bool:
         """This sensor's image is going over right now. (``shared.flashing``: some sensor's is; that blocks every write.)"""
         return get_shared(self.hass).flashing_address == self.address
+
+    @callback
+    def async_close(self) -> None:
+        """The entry was unloaded: a batch still waiting for its window is dropped when it wakes."""
+        self._closed = True
+        self._pending = {}
+
+    @property
+    def reload_busy(self) -> bool:
+        """This sensor is being flashed or its post-flash check is pending: an unload now would cancel the work."""
+        return self.flashing or self.session is not None
+
+    @callback
+    def async_reload_when_idle(self, still_needed: Callable[[], bool]) -> None:
+        """Reload the entry, but not while ``reload_busy``: the unload would cancel the transfer before the end marker.
+        A postponed reload looks again every RELOAD_RECHECK seconds and asks ``still_needed`` before it goes ahead, since the
+        registry may have changed back meanwhile. The background task is cancelled with the entry."""
+        if self._reload_wait is not None and not self._reload_wait.done():
+            return
+        if not self.reload_busy:
+            self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+            return
+        _LOGGER.debug("%s: reload postponed until the flash and its check have ended", self.name)
+
+        async def wait() -> None:
+            while self.reload_busy:  # noqa: ASYNC110 - polled: the end of a flash is signalled in code owned elsewhere
+                await asyncio.sleep(RELOAD_RECHECK)
+            if still_needed():
+                self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+
+        self._reload_wait = self.entry.async_create_background_task(self.hass, wait(), "pvvx_ota deferred reload")
 
     @property
     def entry_alive(self) -> bool:
@@ -182,6 +218,9 @@ class ConfigStore:
     @callback
     def set_raw(self, raw: bytes) -> None:
         """Record a freshly read block (and the version/hardware id it carries)."""
+        if not self.entry_alive:  # a late result after the entry was removed
+            _LOGGER.debug("%s: entry is gone, read result dropped", self.name)
+            return
         self.raw = raw
         if self._unreachable:
             self._unreachable = False
@@ -602,6 +641,9 @@ class ConfigStore:
     async def _flush_batch(self) -> None:
         await asyncio.sleep(BATCH_WINDOW)
         changes, self._pending = self._pending, {}
+        if self._closed or not self.entry_alive:
+            _LOGGER.debug("%s: entry unloaded or removed, %d pending change(s) dropped", self.name, len(changes))
+            return
         self._writing = True
         clock, self._clock_last = self._clock_last, False
         try:
@@ -784,6 +826,9 @@ class ConfigStore:
 
     # -- dangerous operations (each behind its own guard in the caller) -----
     def _issue(self, key: str, fixable: bool = False, **placeholders: str) -> None:
+        if not self.entry_alive:  # nothing would ever delete an issue of a removed entry
+            _LOGGER.debug("%s: entry is gone, issue %s not created", self.name, key)
+            return
         ir.async_create_issue(
             self.hass,
             DOMAIN,
