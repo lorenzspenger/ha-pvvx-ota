@@ -475,7 +475,7 @@ class ConfigStore:
         """Whether any settings entity of this entry is enabled. Without one nothing shows the block, so nothing reads it (the
         update entity has its own version read, "Restore previous settings" works from the stored snapshot)."""
         ent_reg = er.async_get(self.hass)
-        keep = {f"{self.address}_firmware", f"{self.address}_restore_config"}
+        keep = {f"{self.address}_{key}" for key in ("firmware", "restore_config", "refresh_config")}
         return any(
             e.disabled_by is None and e.unique_id not in keep
             for e in er.async_entries_for_config_entry(ent_reg, self.entry.entry_id)

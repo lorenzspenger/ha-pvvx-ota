@@ -29,7 +29,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PvvxConfigEntry, add: Ad
 
 class RefreshButton(PvvxConfigEntity, ButtonEntity):
     def __init__(self, hass: HomeAssistant, entry: PvvxConfigEntry) -> None:
-        super().__init__(hass, entry, "refresh_config", enabled_default=False)
+        super().__init__(hass, entry, "refresh_config")
 
     @property
     def available(self) -> bool:

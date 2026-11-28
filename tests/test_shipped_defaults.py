@@ -25,7 +25,11 @@ from .test_battery import add_voltage
 from .test_config import SAMPLE, fast_batch, setup_cfg_entry  # noqa: F401
 from .translated import raises_key
 
-DOCUMENTED_ENABLED_BY_DEFAULT = {"firmware", "restore_config"}  # the update entity and Restore previous settings
+DOCUMENTED_ENABLED_BY_DEFAULT = {
+    "firmware",
+    "restore_config",
+    "refresh_config",
+}  # the update entity, Restore previous settings, Refresh configuration
 DOCUMENTED_OPTION_DEFAULTS = {
     CONF_MIN_BATTERY_V: 2.5,
     CONF_AUTO_CLOCK_SYNC: True,

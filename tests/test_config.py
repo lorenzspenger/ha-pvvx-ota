@@ -593,7 +593,7 @@ async def test_only_update_and_restore_are_enabled_by_default(hass: HomeAssistan
             for e in er.async_entries_for_config_entry(reg, entry.entry_id)
             if e.disabled_by is None
         )
-        assert enabled == ["firmware", "restore_config"], enabled  # the update entity and the Restore button
+        assert enabled == ["firmware", "refresh_config", "restore_config"], enabled  # update entity, Refresh, Restore
         for dom, key in [
             ("select", "adv_type"),
             ("switch", "longrange"),
@@ -609,7 +609,6 @@ async def test_only_update_and_restore_are_enabled_by_default(hass: HomeAssistan
             ("switch", "screen_off"),
             ("select", "temp_unit_display"),
             ("select", "smiley"),
-            ("button", "refresh_config"),
             ("button", "sync_clock"),
             ("button", "reflash_firmware"),
             ("button", "reboot_sensor"),
