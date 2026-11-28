@@ -411,10 +411,10 @@ class ConfigStore:
         reports the last-set time only when the sensor was restarted or never set, when it is more than AUTO_SET_THRESHOLD
         off, or right after the tick step was corrected (the drift measurement needs long windows between sets); on other
         boards when it is more than AUTO_TOLERANCE off. Returns whether a write happened. Raises OtaError/ClockError."""
-        target = clockmod.local_epoch(dt_util.now())
+        read_at = clockmod.local_epoch(dt_util.now())  # the host time of the read: the reference for the measurement
         reading = clockmod.parse(await send_command(client, b"\x23", 0x23, timeout=CLOCK_TIMEOUT))
         before = reading.current
-        diff = before - target
+        diff = before - read_at
         last_text = self._fmt_last_set(reading.last_set)
         restarted = reading.last_set == 0 and self._last_clock_set is not None
         self.last_clock_read = {
@@ -424,7 +424,7 @@ class ConfigStore:
             "offset_s": diff,
         }
         _LOGGER.debug("%s: clock read: sensor time %s, last set %s, offset %s s", self.name, before, last_text, diff)
-        retuned = self.auto_clock_sync and await self.drift.check(client, reading, target, dt_util.utcnow(), self.name)
+        retuned = self.auto_clock_sync and await self.drift.check(client, reading, read_at, dt_util.utcnow(), self.name)
         if reading.last_set is None:
             due = abs(diff) > clockmod.AUTO_TOLERANCE
         else:
@@ -432,6 +432,9 @@ class ConfigStore:
         if not force and not due:
             _LOGGER.debug("%s: clock is %s s off, left alone", self.name, diff)
             return False
+        # the sensor clock keeps running: the drift check may have taken seconds (0x24 step write and read-back), so the
+        # value to set is taken now, not at the read
+        target = clockmod.local_epoch(dt_util.now())
         after = clockmod.parse(
             await send_command(client, clockmod.build_set(target), 0x23, timeout=CLOCK_TIMEOUT)
         ).current

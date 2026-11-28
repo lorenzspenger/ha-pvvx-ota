@@ -27,12 +27,8 @@ class FakeClient:
         self._clock_set_at = self._clock_now()
 
     def _clock_now(self) -> float:
-        """The time the sensor's clock sees: with ``clock_frozen_while_connected`` it stands still during a connection
-        (the first command opens it, ``disconnect`` closes it) and the time spent connected is lost."""
-        now = self.time_source()
-        if self.clock_frozen_while_connected and self._session_at is not None:
-            return self._session_at - self._lost
-        return now - self._lost
+        """The time the sensor's clock sees. It never stops (pvvx ``main_loop`` accumulates ticks), connected or not."""
+        return self.time_source()
 
     def reboot(self, stale: int = 1_000_000) -> None:
         """Sensor restart: the clock falls back to a stale value (last history record) and last_set to 0."""
@@ -84,9 +80,7 @@ class FakeClient:
             False  # a key or settings write restarts the sensor (the clock falls back to a stale value)
         )
         self.commands: list[str] = []  # order of the state-changing config commands: key, cfg, clock
-        self.clock_frozen_while_connected = False  # observed: the clock does not advance while the link is up
-        self._session_at: float | None = None
-        self._lost = 0.0
+        self.on_clock_command = None  # called with the request before a 0x23 / 0x24 is handled (a test moves time here)
         self.drop_set = False  # the sensor echoes a set but does not keep it (restores a stale clock)
         self.last_set: int | None = None  # None: 4-byte reply (no TIME_ADJUST); an int adds the 4-byte last-set time
         self.time_writes: list[bytes] = []
@@ -163,8 +157,8 @@ class FakeClient:
                 self.pin = int.from_bytes(data[1:5], "little")
                 self._cb(char, bytearray([0x70, 3 if self.pin_fails else 1]))
                 return
-            if self.clock_frozen_while_connected and self._session_at is None:
-                self._session_at = self.time_source()
+            if self.on_clock_command is not None and data[:1] in (b"\x23", b"\x24"):
+                self.on_clock_command(bytes(data))
             if data[:1] == b"\x23":  # device clock: get (no payload) / set (4 bytes LE); reply 0x23 + time
                 if len(data) >= 5:
                     self.time_writes.append(bytes(data))
@@ -284,7 +278,4 @@ class FakeClient:
         return bytearray([0])
 
     async def disconnect(self):
-        if self._session_at is not None:
-            self._lost += self.time_source() - self._session_at
-            self._session_at = None
         self.disconnected = True

@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **After a flash the update entity stays "in progress" until the version check has finished,** and *Install* is refused meanwhile. It was offered again right after the transfer. This also applies to a check resumed after a Home Assistant restart.
+- **After a flash the update entity stays "in progress" until the version check has finished,** and *Install* is refused meanwhile. This also applies to a check resumed after a Home Assistant restart.
+- **The clock sync sets the sensor to the time at the moment of the write,** not the time of the read.
 - **The pairing package's *pvvx package version* sensor is published by the sensor itself**, so a proxy with its own `esphome: on_boot` reports it too.
 
 ## 0.27.0-beta.1

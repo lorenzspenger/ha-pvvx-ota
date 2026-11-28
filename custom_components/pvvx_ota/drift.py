@@ -3,9 +3,10 @@
 The same method as pvvx's TelinkMiFlasher: the 0x23 reply carries ``last_set``, the local time the clock was set to at the moment
 of setting (by this integration or any other tool), so ``current - last_set`` is what the sensor counted and ``host now -
 last_set`` what really passed. The ratio corrects the tick step. Nothing is remembered between connections, so it works across
-Home Assistant restarts; it cannot work after a sensor restart (``last_set`` is 0). The reading is taken at the start of the
-connection, because the sensor clock stands still while connected. After a change the caller sets the clock again, which is the
-new baseline.
+Home Assistant restarts; it cannot work after a sensor restart (``last_set`` is 0). The sensor clock keeps counting during a
+connection (pvvx ``main_loop`` accumulates ticks), so the host time must be taken at the moment of the read. After a change
+the caller sets the clock again, with the host time taken at the moment of the write: the step write and its read-back
+take seconds, and that time would otherwise be missing from the new baseline.
 """
 
 from __future__ import annotations
