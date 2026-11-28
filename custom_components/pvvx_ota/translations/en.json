@@ -330,7 +330,7 @@
     },
     "pairing_package_outdated": {
       "title": "{proxy}: pairing package out of date",
-      "description": "The ESPHome pairing package on the proxy {proxy} is older than this integration expects (or has no version). Pairing still works, but newer features and error detection may be missing. Update the package in the proxy's YAML and compile it again (see the PIN sensor documentation). It clears by itself when a later pairing finds the current version."
+      "description": "The ESPHome pairing package on the proxy {proxy} is older than this integration expects (or has no version). Pairing still works, but newer features and error detection may be missing. Update the package in the proxy's YAML and compile it again (see the PIN sensor documentation). It clears by itself when the proxy reports the current version."
     }
   },
   "entity": {

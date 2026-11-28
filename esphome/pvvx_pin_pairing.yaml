@@ -57,7 +57,7 @@ text_sensor:
     # actions, their parameters or the result texts.
     # Published by the sensor itself (not by esphome: on_boot, which a device's own on_boot can override): within a minute
     # after boot and then every minute.
-    lambda: 'return {"2"};'
+    lambda: 'return {"3"};'
     update_interval: 60s
   - platform: template
     id: pvvx_pair_result
@@ -101,7 +101,7 @@ ble_client:
 script:
   # Watchdog: a run that hangs (a failed connect can leave pvvx_pairer_run stuck, and the busy flag then blocks every later call) is
   # stopped after 90 s: the link is dropped, the PIN zeroed, the result set to "timeout" and the busy flag cleared. A normal run
-  # takes at most about 65 s and cancels it.
+  # takes at most about 65 s (about 35 s when the sensor is not reached) and cancels it.
   - id: pvvx_watchdog
     mode: restart
     then:
@@ -156,34 +156,40 @@ script:
                 condition:
                   lambda: 'return id(pvvx_pairer)->connected();'
                 timeout: 30s
+            # the link did not come up within the 30 s: nothing to hold (the result below is "no connection"); the disconnect also
+            # cancels a connect that is still running
             - if:
                 condition:
-                  lambda: 'return clear;'
+                  lambda: 'return id(pvvx_pairer)->connected();'
                 then:
-                  # wait for the passkey exchange, then give the authentication a few seconds to finish: there is no "auth complete"
-                  # trigger. Without a passkey request the link is not authenticated and the write would only be refused.
-                  - wait_until:
-                      condition:
-                        lambda: 'return id(pvvx_pair_asked);'
-                      timeout: 20s
-                  - delay: 10s
                   - if:
                       condition:
-                        lambda: 'return id(pvvx_pair_asked);'
+                        lambda: 'return clear;'
                       then:
-                        - logger.log:
-                            level: INFO
-                            format: "pvvx pairer: writing the PIN clear command (a refused write is logged by esp32_ble_client)"
-                        - ble_client.ble_write:
-                            id: pvvx_pairer
-                            service_uuid: "00001f10-0000-1000-8000-00805f9b34fb"
-                            characteristic_uuid: "00001f1f-0000-1000-8000-00805f9b34fb"
-                            value: [0x70, 0x00, 0x00, 0x00, 0x00]
-                        - delay: 3s
-                        # a write on a link that already dropped is not sent (esphome logs "not connected"), so only a still-open link counts
-                        - lambda: 'id(pvvx_clear_sent) = id(pvvx_pairer)->connected();'
-                else:
-                  - delay: 20s
+                        # wait for the passkey exchange, then give the authentication a few seconds to finish: there is no "auth complete"
+                        # trigger. Without a passkey request the link is not authenticated and the write would only be refused.
+                        - wait_until:
+                            condition:
+                              lambda: 'return id(pvvx_pair_asked);'
+                            timeout: 20s
+                        - delay: 10s
+                        - if:
+                            condition:
+                              lambda: 'return id(pvvx_pair_asked);'
+                            then:
+                              - logger.log:
+                                  level: INFO
+                                  format: "pvvx pairer: writing the PIN clear command (a refused write is logged by esp32_ble_client)"
+                              - ble_client.ble_write:
+                                  id: pvvx_pairer
+                                  service_uuid: "00001f10-0000-1000-8000-00805f9b34fb"
+                                  characteristic_uuid: "00001f1f-0000-1000-8000-00805f9b34fb"
+                                  value: [0x70, 0x00, 0x00, 0x00, 0x00]
+                              - delay: 3s
+                              # a write on a link that already dropped is not sent (esphome logs "not connected"), so only a still-open link counts
+                              - lambda: 'id(pvvx_clear_sent) = id(pvvx_pairer)->connected();'
+                      else:
+                        - delay: 20s
             - ble_client.disconnect: pvvx_pairer
             - delay: 2s
             - lambda: 'id(pvvx_pin) = 0;'

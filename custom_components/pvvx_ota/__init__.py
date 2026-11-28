@@ -17,7 +17,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_BONDED_SCANNER, CONF_PIN_BONDED, DOMAIN, FIRST_READ_STAGGER
 from .errors import not_ready
-from .pairing import async_forget_bond
+from .pairing import async_forget_bond, async_watch_package_version
 from .shared import PvvxConfigEntry, Shared, get_shared
 from .store import ConfigStore
 from .update import async_register_services
@@ -58,6 +58,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: PvvxConfigEntry) -> bool
         raise not_ready("sensor_not_heard", name=entry.title, address=address)
     for key in ("encryption_changed", "reset_defaults"):  # notifications of 0.25.0-beta.1, repair issues again since
         persistent_notification.async_dismiss(hass, f"{DOMAIN}_{key}_{entry.entry_id}")
+    if address:
+        # a sensor that is set up has no unresolved pairing failure: it was added without a PIN, or paired since
+        ir.async_delete_issue(hass, DOMAIN, f"pin_pairing_failed_{address}")
+    async_watch_package_version(hass, entry)
     store = ConfigStore(hass, entry)
     entry.runtime_data = store
     store.async_watch_bthome()  # an encryption_changed issue left over from before a restart
@@ -101,6 +105,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: PvvxConfigEntry) -> Non
         ir.async_delete_issue(hass, DOMAIN, f"{key}_{entry.entry_id}")
     if entry.data.get(CONF_ADDRESS):
         ir.async_delete_issue(hass, DOMAIN, f"flash_failed_{entry.data[CONF_ADDRESS]}")
+        ir.async_delete_issue(hass, DOMAIN, f"pin_pairing_failed_{entry.data[CONF_ADDRESS]}")
     if entry.data.get(CONF_PIN_BONDED) and entry.data.get(CONF_BONDED_SCANNER) and entry.data.get(CONF_ADDRESS):
         await async_forget_bond(hass, entry.data[CONF_ADDRESS], entry.data[CONF_BONDED_SCANNER])
     if not [e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != entry.entry_id]:

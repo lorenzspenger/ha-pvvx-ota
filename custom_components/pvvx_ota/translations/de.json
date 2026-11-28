@@ -330,7 +330,7 @@
     },
     "pairing_package_outdated": {
       "title": "{proxy}: Kopplungspaket veraltet",
-      "description": "Das ESPHome-Kopplungspaket auf dem Proxy {proxy} ist älter, als diese Integration erwartet (oder hat keine Version). Die Kopplung funktioniert weiterhin, neuere Funktionen und die genaue Fehlererkennung können aber fehlen. Das Paket in der YAML des Proxys aktualisieren und neu kompilieren (siehe die Dokumentation zu PIN-Sensoren). Die Meldung verschwindet von selbst, wenn eine spätere Kopplung die aktuelle Version findet."
+      "description": "Das ESPHome-Kopplungspaket auf dem Proxy {proxy} ist älter, als diese Integration erwartet (oder hat keine Version). Die Kopplung funktioniert weiterhin, neuere Funktionen und die genaue Fehlererkennung können aber fehlen. Das Paket in der YAML des Proxys aktualisieren und neu kompilieren (siehe die Dokumentation zu PIN-Sensoren). Die Meldung verschwindet von selbst, sobald der Proxy die aktuelle Version meldet."
     }
   },
   "entity": {
