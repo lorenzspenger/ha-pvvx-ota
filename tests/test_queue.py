@@ -104,7 +104,7 @@ async def test_two_parallel_installs_run_one_after_the_other(hass: HomeAssistant
         assert all(x == "A" for x in order[:first_b]) and all(
             x == "B" for x in order[first_b:]
         )  # strictly one after the other
-        assert hass.states.get("update.sensor_b").attributes["in_progress"] is False
+        assert hass.states.get("update.sensor_b").attributes["in_progress"] is True  # its version check is pending
         assert "queued_position" not in hass.states.get("update.sensor_b").attributes
         assert get_shared(hass).waiting == []
     finally:

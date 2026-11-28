@@ -195,6 +195,7 @@ class PvvxUpdateEntity(UpdateEntity):
         self._store_cfg = entry.runtime_data
         self._hw_id: int | None = entry.data.get(CONF_HW_ID)
         self._version: int | None = entry.data.get(CONF_VERSION)
+        self._verifying = False  # the transfer is over, the version check has not ended: shown as in progress
         self._unconfirmed: tuple[int, bool] | None = (
             None  # (expected version, must match exactly) of an unconfirmed flash
         )
@@ -333,6 +334,19 @@ class PvvxUpdateEntity(UpdateEntity):
             self.hass.config_entries.async_schedule_reload(self._entry.entry_id)
 
     # -- state ---------------------------------------------------------
+    @property
+    def in_progress(self) -> bool:
+        """True during the transfer, while queued and until the post-flash version check ends (no percentage). A separate
+        flag, because the update service resets ``_attr_in_progress`` when an install call returns."""
+        return self._attr_in_progress or self._verifying
+
+    @callback
+    def _set_verifying(self, value: bool) -> None:
+        if self._verifying != value:
+            self._verifying = value
+            if self.hass is not None and self.entity_id:
+                self.async_write_ha_state()
+
     @property
     def installed_version(self) -> str | None:
         return fmt_version(self._version)
@@ -688,6 +702,7 @@ class PvvxUpdateEntity(UpdateEntity):
 
     async def async_will_remove_from_hass(self) -> None:
         """Cancel a queued operation cleanly when the entry is unloaded or removed."""
+        self._verifying = False  # no state write from the cancelled check after the entity is gone
         task = self._queued_task
         if task is not None and task is not asyncio.current_task():
             task.cancel()
@@ -729,6 +744,7 @@ class PvvxUpdateEntity(UpdateEntity):
             record: dict[str, Any] = {"started": dt_util.utcnow().isoformat(), "result": "failed before the transfer"}
             keep_carry = False  # the carried key stays for the post-flash check (the image went over, or may have)
             session: FlashSession | None = None
+            check_follows = False  # a post-flash version check is scheduled: the entity stays in progress until it ends
             expected: int | None = None  # the version byte this flash should leave on the sensor (None: a local file)
             notice = self._weak_signal_notice()
             if notice:
@@ -821,6 +837,7 @@ class PvvxUpdateEntity(UpdateEntity):
                     )
                     _LOGGER.info("%s: flash finished in %.0f s", self._name, stats["seconds"])
                     keep_carry = True
+                    check_follows = True
             except OtaError as err:
                 text = f"{err} ({notice})" if notice else str(err)
                 unverified = isinstance(err, OtaUnverified)
@@ -832,6 +849,7 @@ class PvvxUpdateEntity(UpdateEntity):
                 _LOGGER.warning("%s: flash %s: %s", self._name, "not confirmed" if unverified else "failed", text)
                 if unverified and session is not None:
                     keep_carry = True
+                    check_follows = True
                     # the image may have been applied: read the version back like after a normal flash
                     session.start_quiet(POST_FLASH_QUIET)
                     self._schedule_check(session, expected, unverified=True)
@@ -860,6 +878,7 @@ class PvvxUpdateEntity(UpdateEntity):
                 shared.set_flashing(self.hass, None)
                 self._attr_in_progress = False
                 self._attr_update_percentage = None
+                self._verifying = check_follows  # no gap between the transfer and the check
                 self.async_write_ha_state()
         self._store_cfg.flash_succeeded()
         assert session is not None
@@ -893,11 +912,13 @@ class PvvxUpdateEntity(UpdateEntity):
         version then clears the failure issue; if the version cannot be read at all a repair issue says the flash may not
         have been applied."""
         session = session or self._store_cfg.open_session(expected, unverified)
+        self._set_verifying(True)
         try:
             await self._async_verify_loop(expected, unverified)
         finally:
             session.clear_carry()  # the carried key (if any) never outlives the check
             self._store_cfg.end_session(session)
+            self._set_verifying(False)  # success, unconfirmed, failure, cancel: never stays in progress
         # only a finished check (success or the last failed try) clears the marker; a cancel (unload, restart) leaves it
         session.clear_marker()
 
@@ -943,6 +964,7 @@ class PvvxUpdateEntity(UpdateEntity):
             return
         delay = max(POST_FLASH_DELAY - max(age, 0.0), FIRST_READ_STAGGER)
         session = self._store_cfg.open_session(marker.get("expected"), bool(marker.get("unverified")))
+        self._verifying = True  # shown as in progress while the resumed check waits and runs
         session.start_quiet(delay)
         _LOGGER.info("%s: resuming the post-flash version check in %.0f s", self._name, delay)
         snap = self._store_cfg.snapshot
