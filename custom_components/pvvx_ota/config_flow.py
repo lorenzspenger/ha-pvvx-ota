@@ -383,9 +383,18 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         return self._entry_done("reauth_confirm", self._get_reauth_entry())
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Store (or change) the PIN of a sensor and pair it through a proxy. A sensor that is not bonded yet (a PIN was set
-        after it was added) is paired here for the first time; that needs a proxy that offers the pairing action."""
+        """Pair a sensor with its PIN through a proxy: store a PIN, pair for the first time (a PIN was set after the sensor was
+        added; needs a proxy that offers the pairing action) or move the bond to another proxy. A sensor that is not bonded, has
+        no *PIN was set* issue and answers a plain read has no PIN: nothing to do."""
         entry = self._get_reconfigure_entry()
+        if (
+            user_input is None  # the form is being opened, not submitted
+            and self._pair_task is None
+            and not entry.data.get(CONF_PIN_BONDED)
+            and ir.async_get(self.hass).async_get_issue(DOMAIN, f"pin_set_{entry.entry_id}") is None
+            and await self._async_answers_without_pin(str(entry.data[CONF_ADDRESS]), entry.title)
+        ):
+            return self.async_abort(reason="no_pin")
         if (
             self._pair_task is None
             and not entry.data.get(CONF_PIN_BONDED)
@@ -393,6 +402,17 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         ):
             return self.async_abort(reason="no_pairing_proxy")
         return await self._async_pin_for_entry("reconfigure", entry, user_input)
+
+    async def _async_answers_without_pin(self, address: str, name: str) -> bool:
+        """True if the sensor answers a plain read, i.e. it has no PIN. Any failure (busy, out of range, refused) is "unknown"."""
+        try:
+            require_free_lock(self.hass)
+            async with get_shared(self.hass).lock, async_connected(self.hass, address, name) as client:
+                ver, _hw = await read_cfg(client)
+        except (FirmwareBusyError, PairingRequiredError, NotPvvxError, HomeAssistantError, OtaError) as err:
+            _LOGGER.debug("Plain read of %s before pairing failed: %s", address, err)
+            return False
+        return ver is not None
 
     async def async_step_reconfigure_done(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self._entry_done("reconfigure", self._get_reconfigure_entry())

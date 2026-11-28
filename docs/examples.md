@@ -56,6 +56,27 @@ automation:
           message: "{{ trigger.to_state.name }}: V{{ trigger.to_state.attributes.latest_version }} is available (installed V{{ trigger.to_state.attributes.installed_version }})."
 ```
 
+## Set the clock after a daylight saving change
+
+The MJWSD05MMC and LYWSD02MMC show the time. Their clock is only set in connections made anyway, so after a daylight saving change the display can be an hour off for up to three days. The automation presses *Sync clock* at 03:30 on the day the local UTC offset differs from the day before; it does nothing on other days. The button is disabled by default: enable it first on the sensor's device page.
+
+```yaml
+automation:
+  - alias: "Set thermometer clocks after a daylight saving change"
+    triggers:
+      - trigger: time
+        at: "03:30:00"
+    conditions:
+      - condition: template
+        value_template: "{{ now().utcoffset() != (now() - timedelta(days=1)).utcoffset() }}"
+    actions:
+      - action: button.press
+        target:
+          entity_id:
+            - button.atc_aabbcc_sync_clock  # replace with your sensors' Sync clock buttons
+            - button.atc_ddeeff_sync_clock
+```
+
 ## Flash a file you downloaded
 
 ```yaml

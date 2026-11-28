@@ -487,6 +487,62 @@ async def test_reconfigure_pairs_a_sensor_that_got_its_pin_after_it_was_added(
     assert str(SECRET_PIN) not in caplog.text
 
 
+async def test_reconfigure_on_a_sensor_without_a_pin_aborts_and_pairs_nothing(hass: HomeAssistant, enable_bluetooth):
+    entry = pin_entry(hass, bonded=False)
+    ctx, kwargs = connections(Linked(cfg=SAMPLE))
+    pair = AsyncMock()
+    with (
+        ctx,
+        patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
+        patch("custom_components.pvvx_ota.config_flow.async_pair", pair),
+    ):
+        r = await entry.start_reconfigure_flow(hass)
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "no_pin"
+    assert kwargs == [{}]  # one plain read, no encrypted link
+    pair.assert_not_awaited()
+    assert CONF_PIN not in entry.data and CONF_PIN_BONDED not in entry.data
+
+
+async def test_reconfigure_pairs_when_the_sensor_refuses_a_plain_read_without_an_issue(
+    hass: HomeAssistant, enable_bluetooth, caplog
+):
+    """A PIN set after the last read: no issue yet, but the sensor refuses the plain read, so the dialog goes on."""
+    caplog.set_level(logging.DEBUG)
+    entry = pin_entry(hass, bonded=False)
+    ctx, kwargs = connections(refused(), Linked(cfg=SAMPLE))
+    with ctx, patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]):
+        r = await entry.start_reconfigure_flow(hass)
+    assert r["type"] is FlowResultType.FORM and r["step_id"] == "reconfigure"
+    with (
+        ctx,
+        patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
+        patch("custom_components.pvvx_ota.config_flow.async_pair", AsyncMock()),
+        patch("custom_components.pvvx_ota.async_setup_entry", return_value=True),
+    ):
+        r = await submit(hass, r["flow_id"], SECRET_PIN)
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_PIN] == SECRET_PIN and entry.data[CONF_PIN_BONDED] is True
+    assert kwargs[0] == {} and kwargs[1] == {"encrypt": True, "bonded_scanner": PROXY}
+    assert str(SECRET_PIN) not in caplog.text
+
+
+async def test_reconfigure_with_the_pin_set_issue_open_does_not_probe_the_sensor(hass: HomeAssistant, enable_bluetooth):
+    entry = pin_entry(hass, bonded=False)
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        f"pin_set_{entry.entry_id}",
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="pin_set",
+    )
+    ctx, kwargs = connections()
+    with ctx, patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]):
+        r = await entry.start_reconfigure_flow(hass)
+    assert r["type"] is FlowResultType.FORM and r["step_id"] == "reconfigure"
+    assert kwargs == []
+
+
 async def test_dead_bond_without_a_pin_starts_reauth_but_unreachable_does_not(
     hass: HomeAssistant, connects, monkeypatch
 ):

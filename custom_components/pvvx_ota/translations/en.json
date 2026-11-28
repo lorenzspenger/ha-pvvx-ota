@@ -26,8 +26,8 @@
         }
       },
       "reconfigure": {
-        "title": "Store the PIN",
-        "description": "Store the PIN of {name} so that Home Assistant can pair it again by itself if the proxy loses the pairing. If a PIN was set on the sensor after it was added, this pairs it for the first time. The sensor is paired through a proxy that offers the pairing action now; this takes about 30 to 40 seconds.",
+        "title": "Pair with PIN",
+        "description": "Pair {name} with its PIN through a proxy that offers the pairing action, and store the PIN so that Home Assistant can pair it again by itself if the proxy loses the pairing. Use this to store the PIN, to pair a sensor that got its PIN after it was added, or to move the pairing to another proxy. This takes about 30 to 40 seconds.",
         "data": {
           "pin": "PIN (1 to 999999)"
         }
@@ -41,7 +41,8 @@
       "pin_protected_manual": "This sensor has a PIN set and no proxy can pair it (no ESPHome proxy that hears it offers the pair_pvvx action, and none has a bond with it), so it was not added. Add the pairing package to a proxy (see docs/pin-sensors.md in the integration repository) and try again, or remove the PIN in TelinkMiFlasher.",
       "reauth_successful": "The PIN was stored and the sensor is paired again.",
       "reconfigure_successful": "The PIN was stored and the sensor is paired.",
-      "no_pairing_proxy": "No proxy that hears this sensor offers the pairing action. Add the pairing package to a proxy (see docs/pin-sensors.md in the integration repository) and try again."
+      "no_pairing_proxy": "No proxy that hears this sensor offers the pairing action. Add the pairing package to a proxy (see docs/pin-sensors.md in the integration repository) and try again.",
+      "no_pin": "This sensor has no PIN; nothing to do here."
     },
     "error": {
       "firmware_busy": "A firmware operation (a flash or Update all) is running on another sensor. Try again when it is done.",

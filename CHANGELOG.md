@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The *Reconfigure* dialog is called *Pair with PIN*** (German: *Mit PIN koppeln*) and its text covers storing a PIN, pairing for the first time and moving the pairing to another proxy.
+- ***Reconfigure* on a sensor that has no PIN stops with "This sensor has no PIN; nothing to do here"** (German: *Dieser Sensor hat keine PIN; hier ist nichts zu tun.*) instead of asking for a PIN or reporting a missing pairing proxy. A sensor with an open *PIN was set* issue is paired as before.
+- **Docs: an example automation that sets the clock of the MJWSD05MMC and LYWSD02MMC after a daylight saving change.**
 - **The saved settings are compared once, right after a flash or a reset to defaults, and then dropped.** If they match, or once you have restored them or chosen *Ignore* on the repair, the restore button stays unavailable and the *settings differ from before the flash* and *settings were reset to defaults* repairs do not come back until the next flash or reset. Settings you change on purpose later, also with `set_encryption` or another tool, are no longer offered for undoing.
 - **After a Home Assistant restart the restore button is no longer available for a sensor whose saved settings were already dropped,** without waiting for a read.
 - **The restore button is called *Restore settings from before the last flash or reset*** (German: *Einstellungen von vor dem letzten Flash oder Reset wiederherstellen*). The two repair texts mention *Ignore*.

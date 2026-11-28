@@ -26,8 +26,8 @@
         }
       },
       "reconfigure": {
-        "title": "PIN speichern",
-        "description": "Speichere die PIN von {name}, damit Home Assistant ihn selbst neu koppeln kann, falls der Proxy die Kopplung verliert. Wurde die PIN erst nach dem Hinzufügen auf dem Sensor gesetzt, wird er hier zum ersten Mal gekoppelt. Die Kopplung läuft über einen Proxy, der die Koppel-Aktion anbietet; das dauert etwa 30 bis 40 Sekunden.",
+        "title": "Mit PIN koppeln",
+        "description": "Koppelt {name} mit seiner PIN über einen Proxy, der die Koppel-Aktion anbietet, und speichert die PIN, damit Home Assistant ihn selbst neu koppeln kann, falls der Proxy die Kopplung verliert. Nutze das, um die PIN zu speichern, einen Sensor zu koppeln, der seine PIN erst nach dem Hinzufügen bekam, oder die Kopplung auf einen anderen Proxy zu verlegen. Das dauert etwa 30 bis 40 Sekunden.",
         "data": {
           "pin": "PIN (1 bis 999999)"
         }
@@ -41,7 +41,8 @@
       "pin_protected_manual": "Dieser Sensor hat eine PIN gesetzt und kein Proxy kann ihn koppeln (kein ESPHome-Proxy, der ihn hört, bietet die Aktion pair_pvvx an, und keiner hat eine Kopplung mit ihm), daher wurde er nicht hinzugefügt. Füge einem Proxy das Koppel-Paket hinzu (siehe docs/pin-sensors.md im Repository der Integration) und versuche es erneut, oder entferne die PIN mit TelinkMiFlasher.",
       "reauth_successful": "Die PIN wurde gespeichert und der Sensor ist neu gekoppelt.",
       "reconfigure_successful": "Die PIN wurde gespeichert und der Sensor ist gekoppelt.",
-      "no_pairing_proxy": "Kein Proxy, der diesen Sensor hört, bietet die Koppel-Aktion an. Füge das Koppel-Paket zu einem Proxy hinzu (siehe docs/pin-sensors.md im Repository der Integration) und versuche es erneut."
+      "no_pairing_proxy": "Kein Proxy, der diesen Sensor hört, bietet die Koppel-Aktion an. Füge das Koppel-Paket zu einem Proxy hinzu (siehe docs/pin-sensors.md im Repository der Integration) und versuche es erneut.",
+      "no_pin": "Dieser Sensor hat keine PIN; hier ist nichts zu tun."
     },
     "error": {
       "firmware_busy": "Ein Firmware-Vorgang (Flashen oder Alle aktualisieren) läuft gerade an einem anderen Sensor. Versuche es erneut, wenn er beendet ist.",
