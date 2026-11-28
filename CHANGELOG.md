@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Text fixes.** The *Set the clock automatically* option now describes the 60 s rule and the drift calibration; the `set_pin` texts say the PIN is stored in the entry for a sensor paired through a proxy and that TelinkMiFlasher is not the only way to remove it; the *Flash may not have been applied* repair names the *Refresh configuration* button and says to enable it first; the docs no longer claim the *Install* dialog has a version field.
 - **The pairing package's *pvvx package version* sensor is published by the sensor itself**, so a proxy with its own `esphome: on_boot` reports it too.
 
 ## 0.27.0-beta.1

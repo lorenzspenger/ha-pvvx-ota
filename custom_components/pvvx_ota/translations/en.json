@@ -109,7 +109,7 @@
     },
     "set_pin": {
       "name": "Set PIN (experimental)",
-      "description": "WARNING: setting a PIN erases the sensor's bonds, and a sensor with a PIN only answers over an encrypted link. Without a proxy that holds a bond for it (see docs/pin-sensors.md) Home Assistant can no longer connect to it; TelinkMiFlasher can remove the PIN. 0 turns the PIN off. This integration neither logs nor stores it (the action call itself passes through Home Assistant's event bus, see docs/pin-sensors.md).",
+      "description": "WARNING: setting a PIN erases the sensor's bonds, and a sensor with a PIN only answers over an encrypted link. Without a proxy that holds a bond for it (see docs/pin-sensors.md) Home Assistant can no longer connect to it; TelinkMiFlasher can remove the PIN. 0 turns the PIN off. This integration never logs it and stores it in the entry only for a sensor paired through a proxy (the action call itself passes through Home Assistant's event bus, see docs/pin-sensors.md).",
       "fields": {
         "pin": {
           "name": "PIN",
@@ -190,7 +190,7 @@
       "message": "Flashing {name} failed: {error}"
     },
     "pin_needs_confirmation": {
-      "message": "Refused: with a PIN set, Home Assistant and its proxies can no longer connect to the sensor unless a proxy holds a bond for it; only TelinkMiFlasher can remove the PIN. Call again with confirm: true if you really want this."
+      "message": "Refused: with a PIN set, Home Assistant and its proxies can no longer connect to the sensor unless a proxy holds a bond for it; TelinkMiFlasher can remove the PIN. Call again with confirm: true if you really want this."
     },
     "flash_running": {
       "message": "A firmware flash is running. Try again when it has finished."
@@ -320,7 +320,7 @@
     },
     "flash_unconfirmed": {
       "title": "{name}: flash may not have been applied",
-      "description": "The firmware was sent, but the new version could not be read back afterwards, so it is not known whether the flash was applied. The installed version shown may be out of date. Check that the sensor advertises again (a battery pull restarts it), then press Refresh; the issue clears itself when the sensor answers with the new version."
+      "description": "The firmware was sent, but the new version could not be read back afterwards, so it is not known whether the flash was applied. The installed version shown may be out of date. Check that the sensor advertises again (a battery pull restarts it), then press the Refresh configuration button (it is disabled by default: enable it on the sensor's device page first); the issue clears itself when the sensor answers with the new version."
     },
     "pairing_package_outdated": {
       "title": "{proxy}: pairing package out of date",
@@ -469,7 +469,7 @@
         },
         "data_description": {
           "min_battery_v": "A flash is refused below this voltage (flash_latest and flash_file can override it with force).",
-          "auto_clock_sync": "Check the sensor's clock in connections made anyway and set it if it is more than 5 s off.",
+          "auto_clock_sync": "Check the sensor's clock in connections made anyway. On most sensors it is set after a sensor restart or when it is more than 60 s off; on the MJWSD05MMC and LYWSD02MMC when it is more than 5 s off. Also corrects a clock that runs fast or slow, by changing a calibration value stored in the sensor.",
           "auto_restore_encryption": "A flash clears the encryption flag; if it was on, it is switched on again (the key stays on the sensor).",
           "device_poll_interval": "A Bluetooth connection per sensor. The firmware list and update offers are refreshed separately (every 12 hours, no Bluetooth), and a flash or the Refresh button read the sensor anyway."
         }
