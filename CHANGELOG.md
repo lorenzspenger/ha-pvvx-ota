@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **PIN pairing gives up on a sensor that is not reached after about 35 s instead of 52 s or more, and the integration now waits long enough for it to end,** so the one retry works and Home Assistant no longer connects while the proxy still holds the link. **Recompile your proxies with the pairing package (now version 3);** until then the *pairing package out of date* repair issue shows.
+- **The *pairing package out of date* repair issue clears by itself** when the proxy reports the current version, not only at the next pairing.
+- **The *could not be paired with its PIN* repair issue is removed** when the sensor is added without a PIN and when its entry is deleted.
+- **Docs: `pvvx_clear_pin` says to delete an existing entry first and where to read its result.**
 - **After a flash the update entity stays "in progress" until the version check has finished,** and *Install* is refused meanwhile. This also applies to a check resumed after a Home Assistant restart.
 - **The clock sync sets the sensor to the time at the moment of the write,** not the time of the read.
 - **The clock drift calibration measures the time since the last set in UTC,** so a daylight saving change or a changed time zone no longer counts as drift.

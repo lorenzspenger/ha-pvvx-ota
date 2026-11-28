@@ -12,13 +12,17 @@ import re
 from dataclasses import dataclass
 
 from homeassistant.components import bluetooth
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import slugify
 
 from .const import (
+    CONF_BONDED_SCANNER,
+    CONF_PIN_BONDED,
     DOMAIN,
     FORGET_ACTION,
     PAIR_ACTION,
@@ -125,7 +129,7 @@ def _outdated_issue_id(node: str) -> str:
 
 def check_package_version(hass: HomeAssistant, node: str) -> None:
     """Compare the package on the proxy with ``PAIRING_PACKAGE_VERSION``. Pairing runs either way. A missing or lower version
-    raises a repair issue (and one warning, when the issue is new) that the next pairing with a current package clears."""
+    raises a repair issue (and one warning, when the issue is new) that a current package clears (at the next pairing, at setup of a bonded entry and when the proxy's version sensor changes)."""
     entity_id = version_entity(hass, node)
     outdated = True
     if entity_id is not None:
@@ -157,6 +161,38 @@ def check_package_version(hass: HomeAssistant, node: str) -> None:
         translation_key="pairing_package_outdated",
         translation_placeholders={"proxy": node},
     )
+
+
+@callback
+def async_watch_package_version(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """For an entry bonded through a proxy: judge that proxy's package version now and again whenever its version sensor
+    changes, so that the repair issue clears after the user updated the package (and appears if it is old), not only at the next
+    pairing. Does nothing while the proxy does not offer the sensor or is not reporting (no verdict then, same as a pairing).
+    The listener is dropped with the entry."""
+    source = entry.data.get(CONF_BONDED_SCANNER)
+    if not entry.data.get(CONF_PIN_BONDED) or not source:
+        return
+    scanner = next(
+        (
+            s
+            for s in bluetooth.async_current_scanners(hass)
+            if str(getattr(s, "source", "")).upper() == str(source).upper()
+        ),
+        None,
+    )
+    if scanner is None or not getattr(scanner, "name", None):
+        return
+    node = node_name(str(scanner.name))
+    entity_id = version_entity(hass, node)
+    if entity_id is None:
+        return
+
+    @callback
+    def _changed(_event: Event[EventStateChangedData]) -> None:
+        check_package_version(hass, node)
+
+    entry.async_on_unload(async_track_state_change_event(hass, [entity_id], _changed))
+    check_package_version(hass, node)
 
 
 async def _wait_until_idle(hass: HomeAssistant, entity_id: str) -> None:
@@ -201,6 +237,11 @@ async def async_pair(
         await _wait_until_idle(hass, busy)
         result = result_entity(hass, proxy.name)
         state = None if result is None else hass.states.get(result)
+        if state is not None and state.state == "pairing":
+            # still running after the longest the package can take (its watchdog stops a run after 90 s): not finished, and
+            # the pairer may still hold the sensor's connection, so do not ask again
+            _LOGGER.warning("%s is still pairing with %s after %.0f s", proxy.name, address, PAIR_BUSY_TIMEOUT)
+            raise PairConnectError(proxy.name, address)
         if state is None or state.state not in ("no connection", "timeout"):
             return None if state is None else state.state
         _LOGGER.debug(

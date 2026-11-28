@@ -52,7 +52,7 @@ The file `esphome/pvvx_pin_pairing.yaml` is a contract between the integration a
 * Actions: `pair_pvvx(mac, pin)`, `forget_pvvx(mac)` and `pvvx_clear_pin(mac, pin)`. `mac` is text (`AA:BB:CC:DD:EE:FF`), `pin` an integer.
 * Entities, found by the names the package gives them: binary sensor *pvvx pairer busy*, text sensors *pvvx pair result* and *pvvx package version* (the version is a whole number).
 * The texts of *pvvx pair result*: `pairing` (while a run is going), `passkey answered`, `no passkey asked`, `no connection`, `timeout`, `pin clear sent`, `clear not sent`.
-* The package version, currently **2**. Any change to the actions, their parameters, the names of the entities or the result texts raises it, in the package and in the integration (`PAIRING_PACKAGE_VERSION`) together.
+* The package version, currently **3**. Any change to the actions, their parameters, the names of the entities or the result texts raises it, in the package and in the integration (`PAIRING_PACKAGE_VERSION`) together.
 
 The PIN feature as a whole is experimental (next section); the package contract is frozen so that a proxy's YAML does not break, not because PIN support is promised to work on every sensor.
 

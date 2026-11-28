@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -31,7 +32,7 @@ from custom_components.pvvx_ota.diagnostics import async_get_config_entry_diagno
 from custom_components.pvvx_ota.ota import NotPvvxError, PairingRequiredError
 
 from .fake_gatt import FakeClient
-from .test_config import MAC, SAMPLE, patch_catalog, setup_cfg_entry
+from .test_config import MAC, SAMPLE, fast_batch, patch_catalog, setup_cfg_entry  # noqa: F401
 from .test_ha import FLOW_CONN, fast_read_cfg, flow_conn, svc
 from .test_pin_bond import PROXY, Linked, connects, probe  # noqa: F401
 from .translated import raises_key
@@ -1108,3 +1109,110 @@ async def test_user_step_shows_the_error_and_stays_on_the_form(hass: HomeAssista
         with flow_conn(None):
             r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_ADDRESS: MAC})
     assert r["type"] is FlowResultType.FORM and r["step_id"] == "user" and r["errors"] == {"base": "cannot_connect"}
+
+
+# -- B7: a run that does not finish, the package version watch, stale pairing issue ---------------------------
+
+
+async def test_a_pairer_still_pairing_after_the_wait_is_not_finished_and_not_asked_again(
+    hass: HomeAssistant, monkeypatch
+):
+    monkeypatch.setattr(pairing, "PAIR_BUSY_APPEAR", 0.01)
+    monkeypatch.setattr(pairing, "PAIR_AFTER_IDLE", 0.01)
+    monkeypatch.setattr(pairing, "PAIR_BUSY_TIMEOUT", 0.05)
+    entry = esphome_node(hass)
+    busy = node_entity(hass, entry, "binary_sensor", "pvvx pairer busy", "busy")
+    result = node_entity(hass, entry, "sensor", "pvvx pair result", "result")
+    hass.states.async_set(busy, "on")
+    hass.states.async_set(result, "pairing")
+    calls = offer(hass, "proxy_1")
+    with pytest.raises(pairing.PairConnectError):
+        await pairing.async_pair(hass, PROXY_OFFER, MAC, SECRET_PIN, wait=0)
+    assert len(calls) == 1  # the pairer may still hold the sensor: no second call
+
+
+async def test_the_busy_wait_outlasts_the_packages_watchdog():
+    from custom_components.pvvx_ota import const
+
+    assert const.PAIR_BUSY_TIMEOUT >= 95
+    assert const.PAIRING_PACKAGE_VERSION == 3
+    yaml = (Path(__file__).parent.parent / "esphome" / "pvvx_pin_pairing.yaml").read_text()
+    assert "lambda: 'return {\"3\"};'" in yaml and "delay: 90s" in yaml
+    # the 20 s hold only runs when the link came up
+    before_hold = yaml[yaml.index("timeout: 30s") : yaml.index("delay: 20s")]
+    assert "return id(pvvx_pairer)->connected();'\n                then:" in before_hold
+
+
+# -- R5: the outdated-package issue follows the proxy's version sensor ----------------------------------------
+
+
+async def test_the_outdated_issue_clears_when_the_proxys_version_sensor_changes(hass: HomeAssistant):
+    node = esphome_node(hass)
+    version = node_entity(hass, node, "sensor", "pvvx package version", "version")
+    hass.states.async_set(version, "2")
+    entry = bonded_entry(hass)
+    scanner = SimpleNamespace(name="proxy-1 (AA:BB:CC:DD:EE:FF)", source=PROXY)
+    unloads: list = []
+    entry.async_on_unload = unloads.append  # type: ignore[method-assign]
+    with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
+        pairing.async_watch_package_version(hass, entry)
+    assert package_issue(hass) is not None  # judged at setup
+    hass.states.async_set(version, "unavailable")
+    await hass.async_block_till_done()
+    assert package_issue(hass) is not None  # no verdict while offline
+    hass.states.async_set(version, str(PAIRING_PACKAGE_VERSION))
+    await hass.async_block_till_done()
+    assert package_issue(hass) is None  # cleared without a pairing
+    hass.states.async_set(version, "1")
+    await hass.async_block_till_done()
+    assert package_issue(hass) is not None
+    for unsub in unloads:  # unloading the entry drops the listener
+        unsub()
+    hass.states.async_set(version, str(PAIRING_PACKAGE_VERSION))
+    await hass.async_block_till_done()
+    assert package_issue(hass) is not None
+
+
+async def test_the_version_watch_ignores_unbonded_entries_and_proxies_without_the_sensor(hass: HomeAssistant):
+    plain = MockConfigEntry(domain=DOMAIN, unique_id=MAC, data={CONF_ADDRESS: MAC, CONF_VERSION: 0x59})
+    plain.add_to_hass(hass)
+    pairing.async_watch_package_version(hass, plain)
+    entry = bonded_entry(hass)
+    with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[]):
+        pairing.async_watch_package_version(hass, entry)  # proxy not there
+    scanner = SimpleNamespace(name="proxy-1", source=PROXY)
+    esphome_node(hass)  # an older package: no version sensor, so no verdict (it may just not have loaded yet)
+    with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
+        pairing.async_watch_package_version(hass, entry)
+    assert package_issue(hass) is None
+
+
+# -- B8: the pairing-failed issue does not outlive the sensor's setup or entry ---------------------------------
+
+
+async def test_the_pairing_failed_issue_goes_when_the_sensor_is_set_up_or_removed(
+    hass: HomeAssistant, enable_bluetooth, fast_batch
+):
+    def raise_issue():
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            f"pin_pairing_failed_{MAC}",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="pin_pairing_failed",
+            translation_placeholders={"name": "ATC", "address": MAC, "flasher_url": "x"},
+        )
+
+    def present():
+        return ir.async_get(hass).async_get_issue(DOMAIN, f"pin_pairing_failed_{MAC}") is not None
+
+    raise_issue()
+    assert present()
+    entry, _calls, ctx = await setup_cfg_entry(hass, FakeClient(SAMPLE))  # added without a PIN
+    for c in ctx:
+        c.stop()
+    assert not present()
+    raise_issue()
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    assert not present()
