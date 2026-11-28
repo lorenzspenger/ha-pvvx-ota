@@ -507,6 +507,15 @@
     "sensor": {
       "hw_ver": {
         "name": "Hardware-Versions-ID"
+      },
+      "clock_drift": {
+        "name": "Uhrabweichung",
+        "state_attributes": {
+          "measured_at": {"name": "Gemessen um"},
+          "window_hours": {"name": "Messfenster (Stunden)"},
+          "step_changed": {"name": "Tick-Schritt geändert"},
+          "tick_step_delta": {"name": "Tick-Schritt-Delta"}
+        }
       }
     }
   },
