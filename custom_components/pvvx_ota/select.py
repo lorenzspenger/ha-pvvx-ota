@@ -10,7 +10,7 @@ from . import config as cfgmod
 from .entity import PvvxConfigEntity, wanted
 from .shared import PvvxConfigEntry
 
-PARALLEL_UPDATES = 1  # one Bluetooth operation at a time, like the shared lock
+PARALLEL_UPDATES = 0  # not limited here: the shared lock serialises the Bluetooth work, and calls must reach the store together to share one batch
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PvvxConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:

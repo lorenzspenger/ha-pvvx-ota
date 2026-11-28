@@ -13,7 +13,7 @@ from .const import CONF_CALIB_KNOWN, CONF_VERSION, DOMAIN
 from .entity import PvvxConfigEntity, wanted
 from .shared import PvvxConfigEntry
 
-PARALLEL_UPDATES = 1  # one Bluetooth operation at a time, like the shared lock
+PARALLEL_UPDATES = 0  # not limited here: the shared lock serialises the Bluetooth work, and calls must reach the store together to share one batch
 
 
 ADV_UNIT_S = 0.0625  # the sensor counts in 62.5 ms

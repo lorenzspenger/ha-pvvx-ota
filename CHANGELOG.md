@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Several settings of one sensor changed by one scene or service call now share one connection,** also when they are of the same kind (for example two switches), instead of one connection each.
 - **The pairing package's *pvvx package version* sensor is published by the sensor itself**, so a proxy with its own `esphome: on_boot` reports it too.
 
 ## 0.27.0-beta.1

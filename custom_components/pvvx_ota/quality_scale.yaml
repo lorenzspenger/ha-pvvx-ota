@@ -74,7 +74,7 @@ rules:
     comment: A read that fails is logged once at INFO (ConfigStore.mark_unreachable) and once when it works again. Because the entities do not turn unavailable on their own after the first read (see entity-unavailable), the log line is the only sign of an unreachable sensor until a read fails.
   parallel-updates:
     status: done
-    comment: PARALLEL_UPDATES = 1 on the Bluetooth platforms (matches the shared lock); the update platform is 0 because its firmware queue needs concurrent calls to queue them.
+    comment: PARALLEL_UPDATES = 1 on button and sensor (one Bluetooth operation at a time, like the shared lock). number, select, switch and update are 0: the shared lock already serialises the Bluetooth work, settings changes must reach the store together to share one batch connection, and the firmware queue needs concurrent calls to queue them.
   reauthentication-flow:
     status: done
     comment: A PIN-bonded sensor whose bond is dead and has no stored PIN starts a reauth flow that asks for the PIN, pairs again through a proxy and stores it.

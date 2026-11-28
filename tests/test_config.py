@@ -410,6 +410,52 @@ async def test_changes_within_window_share_one_connection(hass: HomeAssistant, e
         [c.stop() for c in ctx]
 
 
+async def test_same_platform_changes_in_one_call_share_one_connection(
+    hass: HomeAssistant, enable_bluetooth, fast_batch
+):
+    client = FakeClient(cfg=SAMPLE)
+    entry, calls, ctx = await setup_cfg_entry(hass, client)
+    try:
+        calls.clear()
+        await hass.services.async_call(
+            "switch",
+            "turn_on",
+            {"entity_id": [ent(hass, "switch", "screen_off"), ent(hass, "switch", "show_battery")]},
+            blocking=True,
+        )
+        assert len(calls) == 1 and len(client.cfg_writes) == 1
+        calls.clear()
+        client.cfg_writes.clear()
+        await asyncio.gather(
+            hass.services.async_call(
+                "number", "set_value", {"entity_id": ent(hass, "number", "measure_interval"), "value": 8}, blocking=True
+            ),
+            hass.services.async_call(
+                "number", "set_value", {"entity_id": ent(hass, "number", "adv_interval"), "value": 2}, blocking=True
+            ),
+        )
+        assert len(calls) == 1 and len(client.cfg_writes) == 1
+        calls.clear()
+        client.cfg_writes.clear()
+        await asyncio.gather(
+            hass.services.async_call(
+                "select",
+                "select_option",
+                {"entity_id": ent(hass, "select", "temp_unit_display"), "option": "fahrenheit"},
+                blocking=True,
+            ),
+            hass.services.async_call(
+                "select",
+                "select_option",
+                {"entity_id": ent(hass, "select", "rf_tx_power"), "option": "dbm_p3_01"},
+                blocking=True,
+            ),
+        )
+        assert len(calls) == 1 and len(client.cfg_writes) == 1
+    finally:
+        [c.stop() for c in ctx]
+
+
 async def test_clamped_value_reports_what_the_sensor_stored(hass: HomeAssistant, enable_bluetooth, fast_batch):
     client = FakeClient(cfg=SAMPLE)
 
