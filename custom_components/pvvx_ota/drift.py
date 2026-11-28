@@ -1,8 +1,8 @@
-"""Automatic clock drift calibration (no Home Assistant imports, no state that must survive a restart).
+"""Automatic clock drift calibration (no state that must survive a restart).
 
 The same method as pvvx's TelinkMiFlasher: the 0x23 reply carries ``last_set``, the local time the clock was set to at the moment
-of setting (by this integration or any other tool), so ``current - last_set`` is what the sensor counted and ``host now -
-last_set`` what really passed. The ratio corrects the tick step. Nothing is remembered between connections, so it works across
+of setting (by this integration or any other tool), so ``current - last_set`` is what the sensor counted and ``now -
+last_set`` (in UTC, see ``clock.measure_drift``) what really passed. The ratio corrects the tick step. Nothing is remembered between connections, so it works across
 Home Assistant restarts; it cannot work after a sensor restart (``last_set`` is 0). The reading is taken at the start of the
 connection, because the sensor clock stands still while connected. After a change the caller sets the clock again, which is the
 new baseline.
@@ -14,6 +14,8 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+
+from homeassistant.util import dt as dt_util
 
 from . import clock as clockmod
 from .ota import OtaError, send_command
@@ -31,7 +33,7 @@ class ClockDrift:
     async def check(self, client: Any, reading: clockmod.DeviceTime, host_now: int, now: datetime, name: str) -> bool:
         """Measure at the start of a connection and adjust the tick step when it is warranted. Returns True when the step
         changed (or may have changed): the baseline is gone and the caller must set the clock again. Never raises."""
-        drift = clockmod.measure_drift(reading, host_now)
+        drift = clockmod.measure_drift(reading, now, dt_util.get_default_time_zone())
         if drift is None:
             return False
         info: dict[str, Any] = {

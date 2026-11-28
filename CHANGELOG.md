@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The clock drift calibration is no longer thrown off by a daylight saving change or a changed time zone.** The time since the clock was last set is now measured in UTC, so a window longer than 83 days across a change no longer retunes the tick step by mistake.
 - **The pairing package's *pvvx package version* sensor is published by the sensor itself**, so a proxy with its own `esphome: on_boot` reports it too.
 
 ## 0.27.0-beta.1
