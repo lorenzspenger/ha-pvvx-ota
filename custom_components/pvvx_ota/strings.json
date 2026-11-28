@@ -494,6 +494,15 @@
     "sensor": {
       "hw_ver": {
         "name": "Hardware version id"
+      },
+      "clock_drift": {
+        "name": "Clock drift",
+        "state_attributes": {
+          "measured_at": {"name": "Measured at"},
+          "window_hours": {"name": "Measurement window (hours)"},
+          "step_changed": {"name": "Tick step changed"},
+          "tick_step_delta": {"name": "Tick step delta"}
+        }
       }
     }
   },

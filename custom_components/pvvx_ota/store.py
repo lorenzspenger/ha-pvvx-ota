@@ -94,7 +94,7 @@ class ConfigStore:
         self.last_clock: dict[str, Any] | None = None  # what the last clock sync did (diagnostics)
         self.last_clock_read: dict[str, Any] | None = None  # the last clock read (diagnostics)
         self._last_clock_set: datetime | None = None  # when this run last set the sensor's clock (memory only)
-        self.drift = driftmod.ClockDrift()  # clock drift calibration (drift.py)
+        self.drift = driftmod.ClockDrift(on_measure=self.async_notify)  # clock drift calibration (drift.py)
         self.calib: calibmod.Coef | None = None  # sensor coefficients (command 0x25), None if not readable here
         self.last_flash: dict[str, Any] | None = None  # timings/result of the last flash (diagnostics)
         self.quiet_until = 0.0  # event-loop time until which nothing else should connect (sensor is rebooting)

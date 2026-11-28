@@ -33,7 +33,8 @@
       "show_weekday": {"default": "mdi:calendar-week"}
     },
     "sensor": {
-      "hw_ver": {"default": "mdi:chip"}
+      "hw_ver": {"default": "mdi:chip"},
+      "clock_drift": {"default": "mdi:clock-alert-outline"}
     }
   },
   "services": {
