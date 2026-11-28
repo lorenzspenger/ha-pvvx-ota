@@ -99,11 +99,11 @@
         },
         "key": {
           "name": "Key",
-          "description": "Optional 32 hex characters (16 bytes). Generated if empty."
+          "description": "Optional 32 hex characters (16 bytes). Generated if empty and encryption is off; when encryption is already on, an empty key is refused (use Keep key, or give the key)."
         },
         "keep_key": {
           "name": "Keep key",
-          "description": "Only with Enable and no key: switches only the flag on and leaves the key the sensor still holds untouched (for example after a flash, when you do not know it). The BTHome entry keeps its key. No effect when switching off."
+          "description": "Only with Enable and no key: switches only the flag on and leaves the key the sensor still holds untouched (for example after a flash, when you do not know it). The BTHome entry keeps its key. Required to keep the key when encryption is already on. No effect when switching off."
         }
       }
     },
@@ -215,6 +215,9 @@
     },
     "keep_key_with_key": {
       "message": "Keep key and a key exclude each other: leave the key empty to keep the key the sensor holds."
+    },
+    "key_replace_refused": {
+      "message": "Encryption is already on, so a new key would replace the one in the BTHome entry and cut the sensor off. Set keep_key: true to keep the key BTHome already has, or give an explicit key."
     },
     "keep_key_after_key_replaced": {
       "message": "The flash replaced the sensor's encryption key, so the key on the sensor is not the one in the BTHome entry. Give the old key in the key field, or leave it empty to generate a new one."

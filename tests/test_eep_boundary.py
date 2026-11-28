@@ -443,3 +443,41 @@ async def test_a_same_side_flash_leaves_the_calibration_alone(hass: HomeAssistan
         assert client.coef == CUSTOM_COEF and client.coef_writes == []
     finally:
         [c.stop() for c in ctx]
+
+
+async def _encryption_call(hass, **data):
+    return await hass.services.async_call(
+        DOMAIN, "set_encryption", {"entity_id": UPDATE, "enable": True, **data}, blocking=True, return_response=True
+    )
+
+
+async def test_enable_without_key_is_refused_when_encryption_is_on(hass: HomeAssistant, enable_bluetooth, fast_batch):
+    client = FakeClient(cfg=SAMPLE)
+    client.cfg = SAMPLE[:2] + cfg.apply(SAMPLE, {"adv_crypto": 1}, 10, frozenset({"adv_crypto"}))
+    client.bindkey = OLD_KEY
+    entry, calls, ctx = await setup_cfg_entry(hass, client)
+    try:
+        before, writes = client.cfg, len(client.cfg_writes)
+        with raises_key("key_replace_refused", ServiceValidationError):
+            await _encryption_call(hass)
+        assert client.key_writes == 0 and len(client.cfg_writes) == writes and client.cfg == before
+        assert client.bindkey == OLD_KEY
+        res = await _encryption_call(hass, keep_key=True)  # the flag only, as before
+        assert client.key_writes == 0 and "bindkey" not in res[UPDATE] and client.bindkey == OLD_KEY
+        res = await _encryption_call(hass, key=KEY)  # an explicit key is written
+        assert client.bindkey.hex() == KEY and res[UPDATE]["bindkey"] == KEY
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_enable_without_key_generates_one_when_encryption_is_off(
+    hass: HomeAssistant, enable_bluetooth, fast_batch
+):
+    client = FakeClient(cfg=SAMPLE)
+    client.cfg = SAMPLE[:2] + cfg.apply(SAMPLE, {"adv_crypto": 0}, 10, frozenset({"adv_crypto"}))
+    entry, calls, ctx = await setup_cfg_entry(hass, client)
+    try:
+        res = await _encryption_call(hass)
+        assert cfg.get(client.cfg, "adv_crypto") == 1 and client.bindkey.hex() == res[UPDATE]["bindkey"]
+    finally:
+        [c.stop() for c in ctx]
