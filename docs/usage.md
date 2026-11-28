@@ -131,7 +131,7 @@ Firmware operations (*Install*, *Reflash firmware*, `flash_latest`, `flash_file`
 
 ## After a flash
 
-Before every flash the integration saves the sensor's settings and whether BTHome encryption was on. After the transfer:
+Before every flash the integration saves the sensor's settings and whether BTHome encryption was on. From the end of the transfer until the version check below has ended, the update entity stays `in_progress` without a percentage and *Install* is refused, so a sensor that is rebooting cannot be flashed a second time. It is also shown after a Home Assistant restart while the resumed check waits and runs. The state ends when the check ends: success, the *flash may not have been applied* issue, a failure, or the entry being unloaded (the check then resumes at the next setup). After the transfer:
 
 1. **Quiet period.** No other connection is opened to the sensor for 30 s (it is rebooting, which takes a few seconds), then the version check runs: up to 8 attempts, 30 s apart. The check is remembered in the entry data while it is outstanding. If Home Assistant restarts or the entry reloads in that window it runs again after the restart (a few seconds after setup at the earliest; dropped if the flash is more than 2 hours old). A carried key does not survive a restart, see step 3.
 2. **Version check.** Once the new version is read, the failed-flash issues clear and the steps below run. If the version cannot be read in 8 attempts the installed version stays unchanged and the *flash may not have been applied* issue is raised. A flash that ended with a stalled link after the end marker counts as unconfirmed and is decided by the same check.

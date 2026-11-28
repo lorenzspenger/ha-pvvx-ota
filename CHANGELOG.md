@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **After a flash the update entity stays "in progress" until the version check has finished,** and *Install* is refused meanwhile. It was offered again right after the transfer. This also applies to a check resumed after a Home Assistant restart.
 - **The pairing package's *pvvx package version* sensor is published by the sensor itself**, so a proxy with its own `esphome: on_boot` reports it too.
 
 ## 0.27.0-beta.1

@@ -368,7 +368,7 @@ async def test_a_stall_after_the_end_marker_is_a_failed_unverified_flash_not_a_s
             await flash(hass)
         assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)  # not cleared, raised
         assert entry.runtime_data.last_flash["result"].startswith("unverified")
-        assert hass.states.get("update.atc_000001").attributes["in_progress"] is False
+        assert hass.states.get("update.atc_000001").attributes["in_progress"] is True  # until that check ends
         assert len(started) == 1  # the version is read back like after a normal flash
     finally:
         [c.stop() for c in ctx]

@@ -253,7 +253,8 @@ async def test_install_flashes_and_disconnects(hass: HomeAssistant, enable_bluet
         await hass.services.async_call("update", "install", {"entity_id": ENTITY}, blocking=True)
     assert client.writes[0] == bytes.fromhex("00ff") and client.writes[-1][:2] == b"\xff"[:0] + b"\x02\xff"
     assert client.disconnected
-    assert hass.states.get(ENTITY).attributes["in_progress"] is False
+    assert hass.states.get(ENTITY).attributes["in_progress"] is True  # the version check is still pending
+    assert hass.states.get(ENTITY).attributes["update_percentage"] is None
 
 
 async def test_install_failure_disconnects(hass: HomeAssistant, enable_bluetooth):
