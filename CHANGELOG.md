@@ -6,6 +6,7 @@
 - **The clock sync sets the sensor to the time at the moment of the write,** not the time of the read.
 - **The clock drift calibration measures the time since the last set in UTC,** so a daylight saving change or a changed time zone no longer counts as drift.
 - **Several settings of one sensor changed by one scene or service call now share one connection,** also when they are of the same kind (for example two switches), instead of one connection each.
+- **The diagnostics now also hide the sensor title and the proxy name in the error texts of the last flash** (weak-signal notice, pairing and silent-link errors).
 - **The pairing package's *pvvx package version* sensor is published by the sensor itself**, so a proxy with its own `esphome: on_boot` reports it too.
 
 ## 0.27.0-beta.1
