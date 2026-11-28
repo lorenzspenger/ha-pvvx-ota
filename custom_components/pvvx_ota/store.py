@@ -541,7 +541,7 @@ class ConfigStore:
                         )
                     self.async_notify()
                 if clock:
-                    await self._auto_clock(client, raw)  # the last step of the post-flash work
+                    await self.auto_clock(client, raw)  # the last step of the post-flash work
         except (HomeAssistantError, OtaError, calibmod.CalibError) as err:
             _LOGGER.warning("%s: the calibration could not be written back after the flash: %s", self.name, err)
 
@@ -618,7 +618,7 @@ class ConfigStore:
         )
         return True
 
-    async def _auto_clock(self, client: Any, raw: bytes) -> None:
+    async def auto_clock(self, client: Any, raw: bytes) -> None:
         """Automatic sync inside a connection that is open anyway: never fatal, only where the layout is verified."""
         if not self.auto_clock_sync or not cfgmod.is_verified(raw):
             return
@@ -721,7 +721,7 @@ class ConfigStore:
         async with get_shared(self.hass).lock, async_connected(self.hass, self.address, self.name) as client:
             raw = await read_cfg_raw(client)
             await self._read_calib(client, raw)
-            await self._auto_clock(client, raw)
+            await self.auto_clock(client, raw)
         self.set_raw(raw)
 
     async def async_refresh(self) -> None:
@@ -733,7 +733,7 @@ class ConfigStore:
             async with shared.lock, async_connected(self.hass, self.address, self.name) as client:
                 raw = await read_cfg_raw(client)
                 await self._read_calib(client, raw)
-                await self._auto_clock(client, raw)
+                await self.auto_clock(client, raw)
         except PairingRequiredError as err:
             self.pairing_lost(err)
             raise ota_error(self.name, err) from err
@@ -792,13 +792,15 @@ class ConfigStore:
                     payload = cfgmod.apply(raw, changes, parse_cfg(raw)[1])
                     if payload == raw[2:]:
                         if clock:
-                            await self._auto_clock(client, raw)
+                            await self.auto_clock(client, raw)
                         self.set_raw(raw)
                         return
                     _LOGGER.debug("%s: writing %s -> %s", self.name, raw[2:].hex(), payload.hex())
                     echoed = await write_cfg(client, payload)
                     if clock:
-                        await self._auto_clock(client, echoed)  # the last step: a restart would have lost it
+                        await self.auto_clock(
+                            client, echoed
+                        )  # the last step; after a restart the sensor restores its time from its last history record + 5 s, so this set is only approximately kept
             except (OtaError, cfgmod.ConfigError) as err:
                 raise ota_error(self.name, err) from err
         self.set_raw(echoed)
@@ -867,7 +869,7 @@ class ConfigStore:
     async def _carry_over(self, snap: dict[str, Any]) -> None:
         """After a flash across the 5.7/5.8 EEPROM rewrite the sensor starts with defaults and a new random key: write the key
         and the settings back. Without the key (not read, or lost with a restart) encryption stays off and a repair issue says so.
-        The clock is set in the last connection of the sequence (the writes may restart the sensor)."""
+        The clock is set in the last connection of the sequence (the writes may restart the sensor; it then restores its time from its last history record + 5 s, so a set made before the restart is only approximately kept)."""
         changes = {k: v for k, v in self._restorable(snap).items() if self.value(k) != v}
         calib = self.session.take_carry_calib() if self.session is not None else None
         if snap.get("crypto") and cfgmod.get(self.raw or b"", "adv_crypto") == 0:
@@ -931,7 +933,7 @@ class ConfigStore:
                     payload = cfgmod.apply(raw, {"adv_crypto": 1}, parse_cfg(raw)[1], frozenset({"adv_crypto"}))
                     echoed = await write_cfg(client, payload)
                 if clock:
-                    await self._auto_clock(client, echoed)  # the last step of the post-flash work
+                    await self.auto_clock(client, echoed)  # the last step of the post-flash work
             if cfgmod.get(echoed, "adv_crypto") != 1:
                 raise ha_error("encryption_not_switched_on", name=self.name)
         except (HomeAssistantError, OtaError, cfgmod.ConfigError) as err:
@@ -984,7 +986,7 @@ class ConfigStore:
                     await require_stored_key(client)
                     echoed = await write_cfg(client, payload)
                 if clock:
-                    await self._auto_clock(client, echoed)  # the last step of the post-flash work
+                    await self.auto_clock(client, echoed)  # the last step of the post-flash work
             if cfgmod.get(echoed, "adv_crypto") != 1:
                 raise ha_error("encryption_not_switched_on", name=self.name)
         except (HomeAssistantError, OtaError, cfgmod.ConfigError) as err:
@@ -1245,7 +1247,10 @@ class ConfigStore:
             raw = await read_cfg_raw(client)
             cfgmod.require_verified(raw)
             self.set_raw(raw)
-            self.take_snapshot()  # the user may bring the old settings back with the restore button
+            if (
+                self.settled
+            ):  # an unsettled snapshot (a flash not yet compared or restored) stays: it holds the older settings
+                self.take_snapshot()  # the user may bring the old settings back with the restore button
             echoed = await send_command(client, b"\x56", 0x55)
         self.set_raw(echoed)
         snap = self.snapshot
@@ -1260,7 +1265,9 @@ class ConfigStore:
         async with self._session() as client:
             raw = await read_cfg_raw(client)  # same authentication rules as every other command
             self.set_raw(raw)
-            await self._auto_clock(client, raw)  # the sensor restarts right after this connection: set its clock first
+            await self.auto_clock(
+                client, raw
+            )  # the sensor restarts right after this connection and restores its time from its last history record + 5 s: the set only helps if a record follows it
             try:
                 await send_command(client, b"\x72", 0x72, timeout=REBOOT_REPLY_TIMEOUT)
             except OtaError as err:

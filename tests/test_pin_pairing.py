@@ -231,7 +231,9 @@ async def test_diagnostics_hide_addresses_and_proxy_names_consistently(hass: Hom
         raw=None,
         hw_id=None,
         capabilities=set(),
+        last_clock=None,
         last_clock_read=None,
+        session=None,
         drift=SimpleNamespace(last=None),
         last_flash={"link": f"kitchen-proxy ({PROXY.lower()}), RSSI -61", "other": f"bedroom ({other}), RSSI -70"},
         snapshot=None,
@@ -288,7 +290,9 @@ async def test_diagnostics_hide_names_in_last_flash_error_texts(hass: HomeAssist
         raw=None,
         hw_id=None,
         capabilities=set(),
+        last_clock=None,
         last_clock_read=None,
+        session=None,
         drift=SimpleNamespace(last=None),
         last_flash={
             "result": f"failed: {pairing} ({weak})",
@@ -1249,3 +1253,13 @@ async def test_the_pairing_failed_issue_goes_when_the_sensor_is_set_up_or_remove
     raise_issue()
     assert await hass.config_entries.async_remove(entry.entry_id)
     assert not present()
+
+
+def test_the_package_version_in_the_yaml_matches_the_constant():
+    """const.PAIRING_PACKAGE_VERSION and the version lambda of the ESPHome package are raised together."""
+    import re
+
+    text = (Path(__file__).parent.parent / "esphome" / "pvvx_pin_pairing.yaml").read_text()
+    match = re.search(r"""lambda:\s*'return \{"(\d+)"\};'""", text)
+    assert match is not None, "the version lambda of pvvx_pin_pairing.yaml was not found"
+    assert int(match[1]) == PAIRING_PACKAGE_VERSION
