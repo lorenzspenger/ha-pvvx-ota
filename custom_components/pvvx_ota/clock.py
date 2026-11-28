@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, tzinfo
 
 CMD_TIME = 0x23
 AUTO_TOLERANCE = (
@@ -36,7 +36,7 @@ TICKS_PER_PPM = NOMINAL_STEP // 1_000_000
 LAST_SET_MIN = 0x60000000  # a ``last_set`` below this is not a date (TelinkMiFlasher's test)
 DRIFT_MIN_ELAPSED = 24 * 3600.0  # seconds between the set and the read that measures the drift (TelinkMiFlasher: 3 h)
 DRIFT_MIN_OFFSET = 5.0  # seconds: a smaller offset is within the quantization and timing noise of both clocks
-DRIFT_MAX_PPM = 500.0  # a crystal does not drift more: such a measurement is a restart, a manual set or a broken link
+DRIFT_MAX_PPM = 500.0  # a crystal does not drift more: such a measurement is a restart, a manual set, a broken link or a wrong baseline
 DRIFT_MIN_INTERVAL = 24 * 3600.0  # at most one adjustment attempt per sensor and day
 
 
@@ -111,17 +111,26 @@ class Drift:
         return None
 
 
-def measure_drift(reading: DeviceTime, host_now: int) -> Drift | None:
+def measure_drift(reading: DeviceTime, now: datetime, tz: tzinfo) -> Drift | None:
     """Drift of the sensor clock since its last set, the way TelinkMiFlasher does it.
 
-    ``last_set`` is the local time the clock was set to (by anyone, at the moment of setting), ``host_now`` the local epoch now
-    (``local_epoch``). ``device_period = current - last_set`` against ``real_period = host_now - last_set``. Not comparable
-    without a real date in ``last_set`` (0 after a restart, absent without TIME_ADJUST) or within DRIFT_MIN_ELAPSED of the
-    set. A daylight saving change in between shifts ``real_period`` by an hour, which the 500 ppm limit rejects."""
+    ``last_set`` is the local wall-clock time the clock was set to (by anyone, at the moment of setting). The sensor counts
+    seconds without any daylight saving jump, so ``device_period = current - last_set`` is a true period. The real period is
+    measured in UTC: ``last_set`` is read as naive local time in ``tz`` (Home Assistant's time zone), converted to UTC and
+    subtracted from ``now`` (timezone-aware). A daylight saving change or a changed time zone setting in between therefore
+    does not matter, however long the window is. Not comparable without a real date in ``last_set`` (0 after a restart,
+    absent without TIME_ADJUST) or within DRIFT_MIN_ELAPSED of the set.
+
+    A ``last_set`` inside the repeated hour of a change back (fold) is read as the first occurrence (``fold=0``); one inside
+    the skipped hour of a change forward is read with the offset from before the change. Either is off by at most an hour.
+    DRIFT_MAX_PPM rejects that only for a window shorter than about 83 days; a set inside that one hour is rare enough to
+    accept the rest, and the next measurement corrects the step again."""
     last = reading.last_set
     if last is None or last <= LAST_SET_MIN:
         return None
-    real = host_now - last
+    wall = datetime.fromtimestamp(last, UTC).replace(tzinfo=None)  # the local wall-clock reading
+    last_utc = wall.replace(tzinfo=tz, fold=0).timestamp()
+    real = now.timestamp() - last_utc
     if real < DRIFT_MIN_ELAPSED:
         return None
     return Drift(float(real), float((reading.current - last) - real))

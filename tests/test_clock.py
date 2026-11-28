@@ -3,6 +3,7 @@
 import time
 from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -249,10 +250,14 @@ def test_the_fake_clock_runs_while_connected():
 SET0 = 1_790_000_000  # a real local date for last_set
 
 
+def utc_at(local_epoch_seconds):
+    return datetime.fromtimestamp(local_epoch_seconds, UTC)
+
+
 def test_drift_arithmetic():
     day2 = 2 * 86400
     reading = clk.DeviceTime(SET0 + day2 + 9, SET0)  # the sensor counted 9 s more than really passed
-    d = clk.measure_drift(reading, SET0 + day2)
+    d = clk.measure_drift(reading, utc_at(SET0 + day2), UTC)
     assert d is not None and d.problem is None and d.elapsed_s == day2 and d.offset_s == 9
     assert round(d.ppm, 2) == 52.08
     # TelinkMiFlasher: new_step = old_step * device_period / real_period
@@ -268,15 +273,89 @@ def test_drift_arithmetic():
         with pytest.raises(clk.ClockError):
             clk.build_step_write(step)
     # not comparable: restart (0), not a date, no field, younger than 24 h
-    assert clk.measure_drift(clk.DeviceTime(SET0 + day2, 0), SET0 + day2) is None
-    assert clk.measure_drift(clk.DeviceTime(5, 0x5FFFFFFF), SET0 + day2) is None
-    assert clk.measure_drift(clk.DeviceTime(SET0 + day2, None), SET0 + day2) is None
-    assert clk.measure_drift(clk.DeviceTime(SET0 + 86400 + 9, SET0), SET0 + 86399) is None  # younger than 24 h
-    assert clk.measure_drift(clk.DeviceTime(SET0 + 86400 + 9, SET0), SET0 + 86400) is not None
-    assert clk.measure_drift(clk.DeviceTime(SET0 + day2 + 4, SET0), SET0 + day2).problem == "offset too small"
-    assert clk.measure_drift(clk.DeviceTime(SET0 + day2 + 200, SET0), SET0 + day2).problem == "implausible"
-    assert clk.measure_drift(clk.DeviceTime(SET0 + day2, SET0), SET0 + day2 + 3600).problem == "implausible"  # DST jump
+    assert clk.measure_drift(clk.DeviceTime(SET0 + day2, 0), utc_at(SET0 + day2), UTC) is None
+    assert clk.measure_drift(clk.DeviceTime(5, 0x5FFFFFFF), utc_at(SET0 + day2), UTC) is None
+    assert clk.measure_drift(clk.DeviceTime(SET0 + day2, None), utc_at(SET0 + day2), UTC) is None
+    assert (
+        clk.measure_drift(clk.DeviceTime(SET0 + 86400 + 9, SET0), utc_at(SET0 + 86399), UTC) is None
+    )  # younger than 24 h
+    assert clk.measure_drift(clk.DeviceTime(SET0 + 86400 + 9, SET0), utc_at(SET0 + 86400), UTC) is not None
+    assert (
+        clk.measure_drift(clk.DeviceTime(SET0 + day2 + 4, SET0), utc_at(SET0 + day2), UTC).problem == "offset too small"
+    )
+    assert clk.measure_drift(clk.DeviceTime(SET0 + day2 + 200, SET0), utc_at(SET0 + day2), UTC).problem == "implausible"
+    assert (
+        clk.measure_drift(clk.DeviceTime(SET0 + day2, SET0), utc_at(SET0 + day2 + 3600), UTC).problem == "implausible"
+    )  # a real period 1 h longer than the device counted
     assert clk.corrected_step(clk.MAX_STEP - 5, clk.Drift(172800.0, 80.0)) == clk.MAX_STEP  # clamped
+
+
+def last_set_local(local: datetime) -> int:
+    """The ``last_set`` a sensor reports for a set at this local wall-clock time."""
+    return int(local.replace(tzinfo=UTC).timestamp())
+
+
+def test_drift_is_measured_in_utc_across_a_dst_change():
+    tz = ZoneInfo("Europe/Berlin")
+    # set 2026-07-01 12:00 CEST, read 2026-11-09 12:00 CET
+    set_local = datetime(2026, 7, 1, 12, 0)
+    now = datetime(2026, 11, 9, 12, 0, tzinfo=tz)  # after the change back on 2026-10-25
+    real = now.timestamp() - datetime(2026, 7, 1, 12, 0, tzinfo=tz).timestamp()  # UTC difference: 131 days + 1 h
+    assert real == 131 * 86400 + 3600
+    last = last_set_local(set_local)
+    # a sensor 20 ppm fast counted this much; the old local arithmetic would see 3600 s more offset (~ -318 ppm)
+    counted = round(real * (1 + 20e-6))
+    d = clk.measure_drift(clk.DeviceTime(last + counted, last), now, tz)
+    assert d is not None and d.problem is None
+    assert d.elapsed_s == real and abs(d.ppm - 20.0) < 0.1
+    # the same window as seen in the local wall clock would have been rejected or wrongly accepted
+    naive = clk.local_epoch(now) - last
+    assert naive == 131 * 86400 and abs((counted - naive) / naive * 1e6 - 20.0) > 300
+
+
+def test_a_100_day_window_over_a_dst_change_is_not_a_3600_s_error():
+    tz = ZoneInfo("Europe/Berlin")
+    last = last_set_local(datetime(2026, 7, 10, 8, 0))
+    now = datetime(2026, 10, 28, 8, 0, tzinfo=tz)  # 110 days + 1 h in UTC, change back on 2026-10-25
+    real = now.timestamp() - datetime(2026, 7, 10, 8, 0, tzinfo=tz).timestamp()
+    d = clk.measure_drift(clk.DeviceTime(last + round(real), last), now, tz)
+    assert d is not None and d.offset_s == 0 and d.problem == "offset too small"
+    d = clk.measure_drift(clk.DeviceTime(last + round(real) + 40, last), now, tz)
+    assert d is not None and d.offset_s == 40 and d.problem is None
+
+
+def test_a_window_inside_one_dst_period_matches_the_local_arithmetic():
+    tz = ZoneInfo("Europe/Berlin")
+    last = last_set_local(datetime(2026, 7, 1, 12, 0))
+    now = datetime(2026, 8, 20, 12, 0, tzinfo=tz)
+    local_window = clk.local_epoch(now) - last
+    d = clk.measure_drift(clk.DeviceTime(last + local_window + 30, last), now, tz)
+    assert d is not None and d.elapsed_s == local_window == 50 * 86400 and d.offset_s == 30
+
+
+def test_a_changed_time_zone_setting_does_not_shift_the_period():
+    # the sensor was set when HA ran in Berlin (12:00 local); HA is now configured to New York.
+    set_berlin = datetime(2026, 7, 1, 12, 0, tzinfo=ZoneInfo("Europe/Berlin"))
+    last = last_set_local(set_berlin.replace(tzinfo=None))
+    ny = ZoneInfo("America/New_York")
+    now = datetime(2026, 8, 20, 12, 0, tzinfo=ZoneInfo("Europe/Berlin")).astimezone(ny)
+    # last_set is read in the configured zone (New York), so the baseline moves by the zone difference: the measurement
+    # is the same one the new setting would give for a set made at 12:00 New York time, never a mix of two zones
+    d = clk.measure_drift(clk.DeviceTime(last + 50 * 86400, last), now, ny)
+    base = datetime(2026, 7, 1, 12, 0, tzinfo=ny)
+    assert d is not None and d.elapsed_s == now.timestamp() - base.timestamp()
+
+
+def test_a_set_inside_the_repeated_hour_is_rejected_not_misread():
+    tz = ZoneInfo("Europe/Berlin")
+    last = last_set_local(datetime(2026, 10, 25, 2, 30))  # 02:30 happens twice; the first (CEST) one is used
+    now = datetime(2026, 10, 27, 2, 30, tzinfo=tz)
+    real_first = now.timestamp() - datetime(2026, 10, 25, 2, 30, tzinfo=tz, fold=0).timestamp()
+    d = clk.measure_drift(clk.DeviceTime(last + round(real_first), last), now, tz)
+    assert d is not None and d.offset_s == 0
+    # if it was really the second occurrence the sensor counted 1 h less: far beyond 500 ppm
+    d = clk.measure_drift(clk.DeviceTime(last + round(real_first) - 3600, last), now, tz)
+    assert d is not None and d.problem == "implausible"
 
 
 class Drifting:
