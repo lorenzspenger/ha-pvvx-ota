@@ -91,7 +91,7 @@ With the *Beta firmware* switch on and a beta in `firmware.json` (`betaver` plus
 
 ### A specific version (also a downgrade)
 
-The update entity accepts a version: the *Install* dialog has a version field, or call the action:
+The update entity accepts a version through the `update.install` action (the *Install* dialog of Home Assistant has no version field), for example in *Developer tools → Actions*:
 
 ```yaml
 action: update.install

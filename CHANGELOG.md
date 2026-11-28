@@ -8,6 +8,7 @@
 - **Several settings of one sensor changed by one scene or service call now share one connection,** also when they are of the same kind (for example two switches), instead of one connection each.
 - **The diagnostics now also hide the sensor title and the proxy name in the error texts of the last flash** (weak-signal notice, pairing and silent-link errors).
 - **`pvvx_ota.set_encryption` with `enable: true` and neither `key` nor `keep_key` is refused when encryption is already on,** and changes nothing on the sensor; before, it replaced the working key with a new one. Use `keep_key: true` or give a `key`. With encryption off, a new key is still generated and returned.
+- **Text fixes.** The *Set the clock automatically* option now describes the 60 s rule and the drift calibration; the `set_pin` texts say the PIN is stored in the entry for a sensor paired through a proxy and that TelinkMiFlasher is not the only way to remove it; the *Flash may not have been applied* repair names the *Refresh configuration* button and says to enable it first; the docs no longer claim the *Install* dialog has a version field.
 - **The pairing package's *pvvx package version* sensor is published by the sensor itself**, so a proxy with its own `esphome: on_boot` reports it too.
 
 ## 0.27.0-beta.1
