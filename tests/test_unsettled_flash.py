@@ -17,7 +17,7 @@ from custom_components.pvvx_ota.store import ConfigStore
 
 from .fake_gatt import FakeClient
 from .test_config import UPDATE, fast_batch, issue, setup_cfg_entry  # noqa: F401
-from .test_eep_boundary import OLD_KEY, REPLACED, carried, sensor
+from .test_eep_boundary import OLD_KEY, REPLACED, carried, carry_active, sensor
 from .test_lifecycle import HW0, ISSUE, UNCONFIRMED, flash
 from .test_verify_in_progress import entity_of, flashed, gated_read, start_check
 from .test_verify_resume import capture_timers
@@ -80,7 +80,7 @@ async def test_a_retry_after_an_unconfirmed_flash_is_refused_and_keeps_the_carry
         assert carried(store) == OLD_KEY and snapshot["crypto"] == 1 and snapshot["pending_key"]
         session = store.session
         writes = len(client.writes)
-        with timer, pytest.raises(ServiceValidationError, match="not confirmed"):
+        with timer, pytest.raises(ServiceValidationError, match="still pending"):
             await flash(hass)  # the retry the user makes after "flash not confirmed"
         assert len(client.writes) == writes  # nothing was sent, no connection was opened for it
         assert store.session is session and carried(store) == OLD_KEY
@@ -95,7 +95,38 @@ async def test_a_retry_after_an_unconfirmed_flash_is_refused_and_keeps_the_carry
         [c.stop() for c in ctx]
 
 
-async def test_a_flash_is_refused_while_an_unconfirmed_outcome_waits_for_a_read_and_goes_after_it(
+async def test_a_flash_over_an_unconfirmed_outcome_is_allowed_and_keeps_the_snapshot_and_the_carry(
+    hass: HomeAssistant, enable_bluetooth, fast_batch
+):
+    client = sensor()  # V5.7, encryption on: the first flash crosses the EEPROM rewrite
+    entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=0x57)
+    try:
+        await flashed(hass, entry)
+        entity = entity_of(hass)
+        store = entry.runtime_data
+        snapshot = dict(store.snapshot)
+        await check_without_answer(entity, store.session, expected=0x59)  # a silent sensor: the outcome stays open
+        assert entity._unconfirmed == (0x59, False) and unconfirmed_issue(hass, entry)
+        old = store.session
+        assert old is not None and old.state == "unconfirmed" and carried(store) == OLD_KEY
+        client.flash_to = 0x5A
+        client.marker_sent = False  # the sensor has booted since
+        entry.runtime_data.session.quiet_until = 0.0  # the quiet period of the first flash is over
+        started, timer = capture_timers()
+        with timer:
+            await flash(hass)  # not refused, although nothing has been read since
+        new = store.session
+        assert new is not old and len(started) == 1
+        assert store.snapshot == snapshot and snapshot["crypto"] == 1  # not the post-flash block (defaults, crypto 0)
+        assert new.inherited and carried(store) == OLD_KEY and carry_active(store)  # the key moved to the new flash
+        assert entity._unconfirmed is None and unconfirmed_issue(hass, entry) is None  # the new check decides
+        marker = entry.data[CONF_VERIFY_PENDING]
+        assert marker["state"] == "pending" and marker["expected"] == 0x59
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_flash_over_an_unconfirmed_outcome_without_a_snapshot_takes_one(
     hass: HomeAssistant, enable_bluetooth, fast_batch
 ):
     client = same_side_sensor()
@@ -104,27 +135,72 @@ async def test_a_flash_is_refused_while_an_unconfirmed_outcome_waits_for_a_read_
         await flashed(hass, entry)
         entity = entity_of(hass)
         await check_without_answer(entity, entry.runtime_data.session, expected=0x59)
-        assert entity._unconfirmed == (0x59, False) and entry.runtime_data.session is None
-        writes = len(client.writes)
-        with pytest.raises(ServiceValidationError, match="not confirmed"):
+        hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != "cfg_snapshot"})
+        assert entry.runtime_data.snapshot is None
+        client.flash_to = 0x5A
+        client.marker_sent = False  # the sensor has booted since
+        entry.runtime_data.session.quiet_until = 0.0  # the quiet period of the first flash is over
+        with capture_timers()[1]:
             await flash(hass)
-        assert len(client.writes) == writes
-        await entry.runtime_data.async_refresh()  # "Refresh configuration" reads the sensor: the outcome is settled
-        await hass.async_block_till_done()
-        assert entity._unconfirmed is None
-        entity._refuse_while_unsettled()  # nothing in the way of another flash any more
+        assert entry.runtime_data.snapshot is not None
     finally:
         [c.stop() for c in ctx]
 
 
-async def test_a_flash_is_refused_while_the_sensor_reboots(hass: HomeAssistant, enable_bluetooth, fast_batch):
+async def test_a_refresh_read_settles_an_unconfirmed_flash_with_the_carried_key(
+    hass: HomeAssistant, enable_bluetooth, fast_batch
+):
+    client = sensor()
+    entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=0x57)
+    try:
+        await flashed(hass, entry)
+        store = entry.runtime_data
+        await check_without_answer(entity_of(hass), store.session, expected=0x59)
+        await store.async_refresh()
+        await hass.async_block_till_done()
+        assert client.bindkey == OLD_KEY and cfg.get(client.cfg, "adv_crypto") == 1  # carried over after all
+        assert store.session is None and issue(hass, entry, REPLACED) is None
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_flash_waits_out_the_quiet_period_of_a_rebooting_sensor(
+    hass: HomeAssistant, enable_bluetooth, fast_batch
+):
     client = FakeClient(cfg=HW0)
     entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0)
     try:
         entry.runtime_data.quiet_until = asyncio.get_running_loop().time() + 25
-        with pytest.raises(ServiceValidationError, match="rebooting"):
+        waits = []
+        real_sleep = asyncio.sleep
+
+        async def fake_sleep(seconds, *args):
+            if seconds > 1:
+                waits.append((round(seconds), hass.states.get(UPDATE).attributes["in_progress"]))
+                return
+            await real_sleep(seconds, *args)
+
+        with patch("custom_components.pvvx_ota.update.asyncio.sleep", fake_sleep), capture_timers()[1]:
             await flash(hass)
-        assert client.writes == [] and failed_issue(hass) is None  # a refusal is not a failed flash
+        assert waits == [(25, True)]  # waited once, shown as in progress, then flashed
+        assert client.writes and failed_issue(hass) is None
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_the_quiet_wait_is_bounded(hass: HomeAssistant, enable_bluetooth, fast_batch):
+    client = FakeClient(cfg=HW0)
+    entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0)
+    try:
+        entry.runtime_data.quiet_until = asyncio.get_running_loop().time() + 3600
+        waits = []
+
+        async def fake_sleep(seconds, *args):
+            waits.append(seconds)
+
+        with patch("custom_components.pvvx_ota.update.asyncio.sleep", fake_sleep), capture_timers()[1]:
+            await flash(hass)
+        assert waits[0] <= 30
     finally:
         [c.stop() for c in ctx]
 
@@ -275,7 +351,7 @@ async def test_the_unconfirmed_state_is_kept_in_the_marker_without_secrets(
         assert set(marker) == {"expected", "unverified", "exact", "state", "at"}
         assert unconfirmed_issue(hass, entry)
         assert OLD_KEY.hex() not in repr(dict(entry.data))
-        assert entry.runtime_data.session is None  # nothing in memory is waiting
+        assert entry.runtime_data.session.state == "unconfirmed"  # keeps what the flash held
     finally:
         [c.stop() for c in ctx]
 
@@ -406,7 +482,7 @@ async def test_a_pairing_error_in_the_check_keeps_the_unconfirmed_state(
         assert results == []  # the check did not get an answer
         assert entity._unconfirmed == (0x59, False)
         assert entry.data[CONF_VERIFY_PENDING]["state"] == "unconfirmed"
-        assert entry.runtime_data.session is None and entity.in_progress is False
+        assert entry.runtime_data.session.state == "unconfirmed" and entity.in_progress is False
         assert unconfirmed_issue(hass, entry) is None  # the pairing issue explains it, the flash is not in doubt
         # a later successful read settles it
         with spy:

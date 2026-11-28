@@ -549,26 +549,32 @@ class PvvxUpdateEntity(UpdateEntity):
             return
         expected, exact = self._unconfirmed
         self._unconfirmed = None
-        self._clear_marker_if_unconfirmed()
-        self._store_cfg.flash_unconfirmed_cleared()
+        session = self._drop_unconfirmed()
         if self._version_differs(ver, expected, exact):
             assert expected is not None
             self._wrong_version(ver, expected)
+            self._store_cfg.end_session(session)
             return
         self._store_cfg.flash_succeeded()
-        self._entry.async_create_task(self.hass, self._async_after_settled(), "pvvx_ota after-flash work")
+        self._entry.async_create_task(self.hass, self._async_after_settled(session), "pvvx_ota after-flash work")
 
-    async def _async_after_settled(self) -> None:
+    async def _async_after_settled(self, session: FlashSession | None) -> None:
         try:
-            await self._store_cfg.async_after_flash()
+            await self._store_cfg.async_after_flash()  # uses the key the session still carries, if any
         except HomeAssistantError as err:
             _LOGGER.warning("%s: the work after the flash failed: %s", self._name, err)
+        finally:
+            self._store_cfg.end_session(session)
 
-    def _clear_marker_if_unconfirmed(self) -> None:
-        """The persisted unconfirmed state is settled. The marker of a check that is waiting or running is not touched."""
+    def _drop_unconfirmed(self) -> FlashSession | None:
+        """Forget the unconfirmed state (memory, issue, marker). Returns the session that still held its carry, if any."""
+        self._unconfirmed = None
         marker = self._entry.data.get(CONF_VERIFY_PENDING)
-        if isinstance(marker, dict) and marker.get("state") == "unconfirmed" and self._store_cfg.session is None:
+        if isinstance(marker, dict) and marker.get("state") == "unconfirmed":
             self._store_cfg.clear_verify_marker()
+        self._store_cfg.flash_unconfirmed_cleared()
+        session = self._store_cfg.session
+        return session if session is not None and session.state == "unconfirmed" else None
 
     def _store(self, ver: int | None, hw: int | None) -> None:
         if ver is None:
@@ -768,19 +774,31 @@ class PvvxUpdateEntity(UpdateEntity):
             "the transfer is stopped early if it is too slow"
         )
 
-    def _refuse_while_unsettled(self) -> None:
-        """A flash must not start over the state of the one before: while its version check is pending or running, or its
-        outcome is unconfirmed, the key, coefficients and snapshot it holds are still needed (a new flash would replace them
-        with the post-flash block), and the sensor may still be rebooting. Refusing is the simple safe option."""
+    def _refuse_while_checking(self) -> None:
+        """A flash must not start while the check of the one before is pending or running: it needs the key, coefficients and
+        snapshot that flash holds. (An unconfirmed outcome does not block: the new flash takes them over, see begin_flash.)"""
         session = self._store_cfg.session
-        if (session is not None and not session.transferring) or self._unconfirmed is not None:
+        if session is not None and not session.transferring and session.state != "unconfirmed":
             raise validation_error("flash_unsettled", name=self._name)
+
+    async def _wait_quiet(self) -> None:
+        """The sensor is rebooting (after a flash, a reboot or a setting): wait out what is left of the quiet period."""
+        session = self._store_cfg.session
         wait = (
             max(session.quiet_until if session else 0.0, self._store_cfg.quiet_until)
             - asyncio.get_running_loop().time()
         )
-        if wait > 0:
-            raise validation_error("sensor_rebooting", name=self._name, seconds=f"{wait:.0f}")
+        if wait <= 0:
+            return
+        wait = min(wait, POST_FLASH_QUIET)
+        _LOGGER.debug("%s: waiting %.0f s for the sensor to finish rebooting before the flash", self._name, wait)
+        self._attr_in_progress = True  # shown like a queued flash
+        self.async_write_ha_state()
+        try:
+            await asyncio.sleep(wait)
+        finally:
+            self._attr_in_progress = False
+            self.async_write_ha_state()
 
     async def _async_flash(
         self,
@@ -793,7 +811,8 @@ class PvvxUpdateEntity(UpdateEntity):
         shared = get_shared(self.hass)
         assert shared.source is not None
         async with self._firmware_slot(shared):
-            self._refuse_while_unsettled()
+            self._refuse_while_checking()
+            await self._wait_quiet()
             record: dict[str, Any] = {"started": dt_util.utcnow().isoformat(), "result": "failed before the transfer"}
             keep_carry = False  # the carried key stays for the post-flash check (the image went over, or may have)
             session: FlashSession | None = None
@@ -815,10 +834,16 @@ class PvvxUpdateEntity(UpdateEntity):
                     ver, hw = parse_cfg(raw)
                     if ver is None:
                         raise FirmwareError("device did not answer like pvvx custom firmware; not flashing")
+                    inherit = self._unconfirmed is not None  # an earlier flash is still unconfirmed
+                    if inherit:
+                        # this read is not allowed to settle it (the new flash's own check decides); the snapshot and the
+                        # key/coefficients it still holds go to the new flash
+                        self._drop_unconfirmed()
                     self._store(ver, hw)
                     self._store_cfg.set_raw(raw)
                     await self._store_cfg._auto_clock(client, raw)  # never fatal
-                    session = self._store_cfg.begin_flash()  # snapshot (a flash can reset settings), then the session
+                    # snapshot (a flash can reset settings), then the session
+                    session = self._store_cfg.begin_flash(inherit=inherit)
                     if local is None and wanted is not None:
                         assert catalog is not None
                         pin = self._pin(wanted, hw, catalog)  # with the hardware id just read
@@ -976,8 +1001,10 @@ class PvvxUpdateEntity(UpdateEntity):
         finally:
             current = self._store_cfg.session is session
             if current:
-                session.clear_carry()  # the carried key (if any) never outlives the check
-                self._store_cfg.end_session(session)
+                if session.state != "unconfirmed":
+                    session.clear_carry()  # the carried key (if any) never outlives the check
+                    self._store_cfg.end_session(session)
+                # unconfirmed: the session stays with its key and settings until a read settles it or a new flash takes them
                 self._set_verifying(False)  # success, unconfirmed, failure, cancel: never stays in progress
         # only a finished check (success, wrong version) clears the marker; a cancel (unload, restart) leaves it for the next
         # setup, and an unconfirmed end keeps it in the state "unconfirmed" until a read settles it

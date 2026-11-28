@@ -264,12 +264,27 @@ class ConfigStore:
     def carry_active(self) -> bool:
         return self.session is not None and self.session.carry_active
 
-    def begin_flash(self) -> FlashSession:
+    def begin_flash(self, inherit: bool = False) -> FlashSession:
         """A flash starts (connection open, block read): remember the settings and open the session that owns the flash state.
-        A session that is still waiting for its check is replaced (its timer stops, its carried key is dropped)."""
+        A session that is still waiting for its check is replaced (its timer stops, its carried key is dropped).
+        ``inherit``: an earlier flash is unconfirmed, so what it held is still the state to return to: the snapshot stays
+        (the sensor now shows the post-flash block) and the key and coefficients its session carries move to the new one."""
+        old = self.session if inherit else None
+        carried = (
+            None if old is None else (old.carry_key, old.carry_calib, old.carry_active)
+        )  # read before end_session clears them
         self.end_session()
-        self.take_snapshot()
+        if not (inherit and self.snapshot):
+            self.take_snapshot()
         session = self.session = FlashSession(self)
+        if carried is not None and (carried[0] is not None or carried[1] is not None or carried[2]):
+            key, calib, active = carried
+            if key is not None:
+                session.set_carry_key(key)
+            if calib is not None:
+                session.set_carry_calib(calib)
+            session.carry_active = active
+            session.inherited = True
         session.transfer_task = asyncio.current_task()
         session.transferring = True
         return session
@@ -314,7 +329,8 @@ class ConfigStore:
         new version is unknown, so it may) and encryption is on, read the key now, because the new firmware starts with a new
         random one. It only lives in memory until the post-flash check has written it back."""
         session = self.session or self.open_session()
-        session.clear_carry()
+        if not session.inherited:
+            session.clear_carry()  # an inherited carry (from an unconfirmed flash) is what the sensor no longer holds
         old = cfgmod.version_of(raw)
         if target is not None and not cfgmod.crosses_eep_boundary(old, target):
             return

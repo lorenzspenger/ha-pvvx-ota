@@ -33,6 +33,7 @@ class FlashSession:
         self.exact = (
             False  # the flash goes to an older version than the installed one: only exactly that version counts
         )
+        self.inherited = False  # the carried key/coefficients come from an earlier, unconfirmed flash
         self.state = "pending"  # "pending": the version check is outstanding; "unconfirmed": it ended without an answer
         # the bindkey read before a flash across the 5.7/5.8 EEPROM rewrite: in memory only, for this flash, never stored
         self._carry_key: bytes | None = None

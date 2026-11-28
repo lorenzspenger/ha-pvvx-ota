@@ -196,10 +196,7 @@
       "message": "A firmware flash is running. Try again when it has finished."
     },
     "flash_unsettled": {
-      "message": "The last flash of {name} is not confirmed yet: its version check is still running, or the sensor has not answered since. Wait until the check has ended (about four minutes), or read the sensor first (the Refresh configuration button or homeassistant.update_entity), then flash again."
-    },
-    "sensor_rebooting": {
-      "message": "{name} is rebooting (after a flash or a setting). Try again in {seconds} seconds."
+      "message": "The version check after the last flash of {name} is still pending or running. Wait until it has ended (about four minutes), then flash again."
     },
     "value_mismatch": {
       "message": "{name}: the sensor stored {stored} instead of the requested {requested}."

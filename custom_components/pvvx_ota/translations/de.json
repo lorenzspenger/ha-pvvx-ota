@@ -196,10 +196,7 @@
       "message": "Ein Firmware-Flash läuft. Versuche es erneut, wenn er beendet ist."
     },
     "flash_unsettled": {
-      "message": "Der letzte Flash von {name} ist noch nicht bestätigt: die Versionsprüfung danach läuft noch, oder der Sensor hat seitdem nicht geantwortet. Warte, bis die Prüfung beendet ist (etwa vier Minuten), oder lies den Sensor zuerst (Taste „Konfiguration aktualisieren“ oder homeassistant.update_entity), und flashe dann erneut."
-    },
-    "sensor_rebooting": {
-      "message": "{name} startet gerade neu (nach einem Flash oder einer Einstellung). Versuche es in {seconds} Sekunden erneut."
+      "message": "Die Versionsprüfung nach dem letzten Flash von {name} steht noch aus oder läuft. Warte, bis sie beendet ist (etwa vier Minuten), und flashe dann erneut."
     },
     "value_mismatch": {
       "message": "{name}: Der Sensor hat {stored} gespeichert statt des gewünschten Werts {requested}."
