@@ -189,6 +189,18 @@
     "flash_failed": {
       "message": "Flashen von {name} fehlgeschlagen: {error}"
     },
+    "flash_failed_timeout": {
+      "message": "Flashen von {name} fehlgeschlagen: Der Sensor hat nicht rechtzeitig geantwortet. Der Sensor behält seine alte Firmware; versuche es erneut oder stelle einen Bluetooth-Proxy näher auf."
+    },
+    "flash_failed_link_lost": {
+      "message": "Flashen von {name} fehlgeschlagen: Die Bluetooth-Verbindung ist während der Übertragung abgebrochen. Der Sensor behält seine alte Firmware; versuche es erneut oder stelle einen Bluetooth-Proxy näher auf."
+    },
+    "flash_failed_slow_link": {
+      "message": "Flashen von {name} fehlgeschlagen: Die Bluetooth-Verbindung ist zu langsam. Die Übertragung wurde vor dem Ende abgebrochen und der Sensor behält seine alte Firmware; stelle einen Bluetooth-Proxy näher auf und versuche es erneut."
+    },
+    "flash_failed_unverified": {
+      "message": "Das Flashen von {name} endete ohne klares Ergebnis: Die Firmware wurde möglicherweise übernommen, möglicherweise nicht. Die Version wird in Kürze erneut gelesen; die Meldung „Flash wurde möglicherweise nicht übernommen“ zeigt das Ergebnis."
+    },
     "pin_needs_confirmation": {
       "message": "Abgelehnt: Mit gesetzter PIN können sich Home Assistant und seine Proxys nicht mehr mit dem Sensor verbinden, solange kein Proxy eine Kopplung für ihn hält; TelinkMiFlasher kann die PIN entfernen. Rufe die Aktion mit confirm: true erneut auf, wenn du das wirklich willst."
     },
@@ -319,6 +331,26 @@
     "flash_failed": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
       "description": "Der letzte Firmware-Vorgang an diesem Sensor ist fehlgeschlagen: {error}. Der Sensor läuft weiter mit der alten Firmware (eine abgebrochene Übertragung wird nicht übernommen). Stelle einen Bluetooth-Proxy näher an den Sensor, prüfe die Batterie und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+    },
+    "flash_failed_timeout": {
+      "title": "{name}: Firmware-Update fehlgeschlagen",
+      "description": "Der Sensor hat beim letzten Firmware-Vorgang nicht rechtzeitig geantwortet. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+    },
+    "flash_failed_link_lost": {
+      "title": "{name}: Firmware-Update fehlgeschlagen",
+      "description": "Die Bluetooth-Verbindung ist bei der letzten Firmware-Übertragung abgebrochen. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+    },
+    "flash_failed_slow_link": {
+      "title": "{name}: Firmware-Update fehlgeschlagen",
+      "description": "Die Bluetooth-Verbindung war für die letzte Firmware-Übertragung zu langsam; sie wurde vor dem Ende abgebrochen. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+    },
+    "flash_failed_unverified": {
+      "title": "{name}: Firmware-Update fehlgeschlagen",
+      "description": "Die letzte Firmware-Übertragung endete ohne klares Ergebnis, das Image wurde also möglicherweise übernommen, möglicherweise nicht. Die Version wird in Kürze erneut gelesen: Mit der neuen Version verschwindet diese Meldung, sonst erklärt die Meldung „Flash wurde möglicherweise nicht übernommen“, was zu tun ist."
+    },
+    "flash_failed_connect": {
+      "title": "{name}: Firmware-Update fehlgeschlagen",
+      "description": "Home Assistant konnte sich für den letzten Firmware-Vorgang nicht mit dem Sensor verbinden, es wurde also nichts gesendet und der Sensor behält seine alte Firmware. pvvx-Sensoren sind nur zeitweise verbindbar; prüfe, ob ein Bluetooth-Proxy den Sensor hört, und versuche es erneut. Die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
     },
     "firmware_unverified": {
       "title": "{name}: Firmware nicht geprüft",

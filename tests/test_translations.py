@@ -9,7 +9,11 @@ from custom_components.pvvx_ota import const  # noqa: E402 - also puts the packa
 
 PKG = Path(const.__file__).parent
 CALLS = {"ha_error", "validation_error", "not_ready"}
-SPECIAL = {"pair_connect_failed": {"proxy", "address"}}  # PairConnectError builds its own placeholders
+FLASH_REASONS = ("timeout", "link_lost", "slow_link", "unverified")  # errors.flash_error builds "flash_failed_<reason>"
+SPECIAL = {  # texts whose key is built at run time, and the one PairConnectError builds itself
+    "pair_connect_failed": {"proxy", "address"},
+    **{f"flash_failed_{reason}": {"name"} for reason in FLASH_REASONS},
+}
 
 
 def used() -> dict[str, list[set[str]]]:
@@ -19,6 +23,8 @@ def used() -> dict[str, list[set[str]]]:
             if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) in CALLS and node.args):
                 continue
             first = node.args[0]
+            if isinstance(first, ast.JoinedStr):
+                continue  # a key built at run time: listed in SPECIAL
             keys = [first.value] if isinstance(first, ast.Constant) else [b.value for b in (first.body, first.orelse)]
             for key in keys:
                 found.setdefault(key, []).append({kw.arg for kw in node.keywords if kw.arg})
@@ -63,6 +69,7 @@ ISSUE_SPECIAL = {  # created outside Store._issue: key -> placeholders the call 
     "flash_failed": {"name", "error"},
     "pin_pairing_failed": {"name", "address", "flasher_url"},
     "pairing_package_outdated": {"proxy"},
+    **{f"flash_failed_{reason}": {"name"} for reason in (*FLASH_REASONS, "connect")},
 }
 
 

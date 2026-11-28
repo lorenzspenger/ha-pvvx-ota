@@ -877,8 +877,9 @@ class ConfigStore:
             translation_placeholders={"name": self.name, **placeholders},
         )
 
-    def flash_failed(self, err: str) -> None:
-        """One repair issue per sensor (id = MAC); a repeated failure updates it, the next success clears it."""
+    def flash_failed(self, err: str, reason: str | None = None) -> None:
+        """One repair issue per sensor (id = MAC); a repeated failure updates it, the next success clears it. ``reason``
+        (timeout, link_lost, slow_link, unverified, connect) selects a fully translated text; without it ``err`` is shown."""
         ir.async_create_issue(
             self.hass,
             DOMAIN,
@@ -886,8 +887,8 @@ class ConfigStore:
             is_fixable=False,
             is_persistent=True,
             severity=ir.IssueSeverity.WARNING,
-            translation_key="flash_failed",
-            translation_placeholders={"name": self.name, "error": err},
+            translation_key="flash_failed" if reason is None else f"flash_failed_{reason}",
+            translation_placeholders={"name": self.name} if reason else {"name": self.name, "error": err},
         )
 
     def flash_succeeded(self) -> None:

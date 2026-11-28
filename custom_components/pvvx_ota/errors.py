@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError, ServiceValidationError
 
 from .const import DOMAIN
-from .ota import NotPvvxError, OtaLinkLost, OtaSlowLink, OtaTimeout
+from .ota import NotPvvxError, OtaLinkLost, OtaSlowLink, OtaTimeout, OtaUnverified
 
 
 def _placeholders(values: dict[str, object]) -> dict[str, str]:
@@ -45,3 +45,24 @@ def ota_error(name: str, err: Exception) -> HomeAssistantError:
     if isinstance(err, NotPvvxError):
         return ha_error("not_pvvx", name=name)
     return ha_error("sensor_error", name=name, error=err)
+
+
+def flash_reason(err: Exception) -> str | None:
+    """The translated class of a flash failure (a suffix of the ``flash_failed_*`` keys), None for anything else."""
+    if isinstance(err, OtaUnverified):
+        return "unverified"
+    if isinstance(err, OtaTimeout):
+        return "timeout"
+    if isinstance(err, OtaLinkLost):
+        return "link_lost"
+    if isinstance(err, OtaSlowLink):
+        return "slow_link"
+    return None
+
+
+def flash_error(name: str, reason: str | None, text: str) -> HomeAssistantError:
+    """The error of a failed flash: the common classes (``reason``, see flash_reason) have a complete translated text;
+    anything else keeps the English ``text`` after a translated prefix. The technical detail is in the log either way."""
+    if reason is None:
+        return ha_error("flash_failed", name=name, error=text)
+    return ha_error(f"flash_failed_{reason}", name=name)

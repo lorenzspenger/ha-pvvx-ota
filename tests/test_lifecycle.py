@@ -54,7 +54,7 @@ async def test_link_loss_mid_flash_raises_the_issue_and_resets_the_entity(
     try:
         await failing_flash(hass)
         issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)
-        assert issue and "link failed" in issue.translation_placeholders["error"]
+        assert issue and issue.translation_key == "flash_failed_link_lost"
         st = hass.states.get("update.atc_000001")
         assert st.attributes["in_progress"] is False
         assert entry.runtime_data.last_flash["result"].startswith("failed")

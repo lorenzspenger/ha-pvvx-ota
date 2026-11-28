@@ -270,10 +270,22 @@ async def flash(
     ``connected_at`` (event-loop time of the connect) and ``context`` (which proxy/RSSI) only feed the timing logs.
     ``on_end_marker`` is called right before the end marker is written: up to then a cancelled transfer leaves the old firmware."""
     check_image(fw)
+    marker_sent = False
+
+    def marker() -> None:
+        nonlocal marker_sent
+        marker_sent = True
+        if on_end_marker is not None:
+            on_end_marker()
+
     try:
         async with asyncio.timeout(total_timeout):
-            return await _flash(client, fw, progress, write_timeout, status_every, connected_at, context, on_end_marker)
+            return await _flash(client, fw, progress, write_timeout, status_every, connected_at, context, marker)
     except TimeoutError as err:
+        if marker_sent:  # the end marker went out: the image may have been applied
+            raise OtaUnverified(
+                "the flash timed out after the end marker was sent; it may or may not have been applied"
+            ) from err
         raise OtaTimeout("flash timed out") from err
 
 
@@ -529,8 +541,12 @@ async def _end_transfer(
         on_end_marker()
     try:
         await _write(client, marker, False, wt)
-    except OtaTimeout:
-        raise
+    except OtaTimeout as err:
+        # the marker may still have reached the sensor (a write without response through a proxy): not a plain failure
+        raise OtaUnverified(
+            "the end marker write timed out; the sensor may or may not have received it, so the flash may or may not have "
+            "been applied"
+        ) from err
     except Exception as err:  # noqa: BLE001 - disconnect while rebooting is expected
         _LOGGER.debug("End marker write ended with %s: %s (device rebooting?)", type(err).__name__, err)
     await _after_marker(client)
