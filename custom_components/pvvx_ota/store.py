@@ -46,7 +46,7 @@ from .device import SilentLinkError, async_connected
 from .errors import ha_error, ota_error, validation_error
 from .flash_session import FlashSession
 from .ota import OtaError, PairingRequiredError, fmt_version, parse_cfg, read_cfg_raw, send_command, write_cfg
-from .pairing import async_forget_bond, async_repair
+from .pairing import async_forget_bond, async_repair, pairing_proxies
 from .registry import find_bthome_device
 from .shared import get_shared
 
@@ -1131,6 +1131,12 @@ class ConfigStore:
         """Set (1..999999) or clear (0) the PIN. Write only: it is never read back, logged or stored."""
         if not 0 <= pin <= 999999:
             raise validation_error("bad_pin")
+        if get_shared(self.hass).flashing:
+            raise ha_error("flash_running")
+        if pin and not self.entry.data.get(CONF_PIN_BONDED) and not pairing_proxies(self.hass, self.address):
+            raise validation_error(
+                "pin_no_pairing_proxy"
+            )  # no way to pair afterwards: Home Assistant would be locked out
         async with self._session() as client:
             raw = await read_cfg_raw(client)
             cfgmod.require_verified(raw)

@@ -109,7 +109,7 @@
     },
     "set_pin": {
       "name": "PIN setzen (experimentell)",
-      "description": "WARNUNG: Das Setzen einer PIN löscht die Kopplungen des Sensors, und ein Sensor mit PIN antwortet nur über eine verschlüsselte Verbindung. Ohne einen Proxy, der eine Kopplung für ihn hält (siehe docs/pin-sensors.md), kann Home Assistant sich nicht mehr verbinden; TelinkMiFlasher kann die PIN entfernen. 0 schaltet die PIN aus. Diese Integration protokolliert sie nie und speichert sie nur im Eintrag eines über einen Proxy gekoppelten Sensors (der Aufruf selbst läuft über den Ereignisbus von Home Assistant, siehe docs/pin-sensors.md).",
+      "description": "WARNUNG: Ohne einen Proxy in Reichweite, der die Aktion pair_pvvx anbietet, lehnt die Aktion eine PIN für einen Sensor ohne Kopplung ab. Das Setzen einer PIN löscht die Kopplungen des Sensors, und ein Sensor mit PIN antwortet nur über eine verschlüsselte Verbindung. Ohne einen Proxy, der eine Kopplung für ihn hält (siehe docs/pin-sensors.md), kann Home Assistant sich nicht mehr verbinden; TelinkMiFlasher kann die PIN entfernen. 0 schaltet die PIN aus. Diese Integration protokolliert sie nie und speichert sie nur im Eintrag eines über einen Proxy gekoppelten Sensors (der Aufruf selbst läuft über den Ereignisbus von Home Assistant, siehe docs/pin-sensors.md).",
       "fields": {
         "pin": {
           "name": "PIN",
@@ -242,6 +242,9 @@
     },
     "bad_pin": {
       "message": "Die PIN muss 0 (schaltet sie aus) oder höchstens 6 Ziffern sein."
+    },
+    "pin_no_pairing_proxy": {
+      "message": "Kein ESPHome-Proxy, der diesen Sensor hört, bietet die Aktion pair_pvvx an, daher wird keine PIN gesetzt: Der Sensor würde nur noch über eine verschlüsselte Verbindung antworten und Home Assistant könnte sich nicht mehr verbinden. Füge zuerst einem Proxy in Reichweite das Koppel-Paket hinzu (siehe docs/pin-sensors.md im Repository der Integration) und rufe set_pin dann erneut auf."
     },
     "pin_not_stored": {
       "message": "{name}: Der Sensor konnte die PIN nicht speichern."

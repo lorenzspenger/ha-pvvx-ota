@@ -109,7 +109,7 @@
     },
     "set_pin": {
       "name": "Set PIN (experimental)",
-      "description": "WARNING: setting a PIN erases the sensor's bonds, and a sensor with a PIN only answers over an encrypted link. Without a proxy that holds a bond for it (see docs/pin-sensors.md) Home Assistant can no longer connect to it; TelinkMiFlasher can remove the PIN. 0 turns the PIN off. This integration never logs it and stores it in the entry only for a sensor paired through a proxy (the action call itself passes through Home Assistant's event bus, see docs/pin-sensors.md).",
+      "description": "WARNING: without a proxy in range that offers the pair_pvvx action the action refuses a PIN on a sensor that has no bond yet. Setting a PIN erases the sensor's bonds, and a sensor with a PIN only answers over an encrypted link. Without a proxy that holds a bond for it (see docs/pin-sensors.md) Home Assistant can no longer connect to it; TelinkMiFlasher can remove the PIN. 0 turns the PIN off. This integration never logs it and stores it in the entry only for a sensor paired through a proxy (the action call itself passes through Home Assistant's event bus, see docs/pin-sensors.md).",
       "fields": {
         "pin": {
           "name": "PIN",
@@ -242,6 +242,9 @@
     },
     "bad_pin": {
       "message": "The PIN must be 0 (turns it off) or up to 6 digits."
+    },
+    "pin_no_pairing_proxy": {
+      "message": "No ESPHome proxy that hears this sensor offers the pair_pvvx action, so a PIN is not set: the sensor would only answer over an encrypted link and Home Assistant could no longer connect to it. Add the pairing package to a proxy in range first (see docs/pin-sensors.md in the integration repository), then call set_pin again."
     },
     "pin_not_stored": {
       "message": "{name}: the sensor could not store the PIN."
