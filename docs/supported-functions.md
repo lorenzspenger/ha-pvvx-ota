@@ -7,7 +7,7 @@ Back to the [README](../README.md). Every sensor is one config entry. Its entiti
 | Platform | Entity | Enabled by default |
 |---|---|---|
 | update | Firmware: installed and latest version, install with progress, release notes, optional beta | yes |
-| button | Restore previous settings | yes |
+| button | Restore settings from before the last flash or reset | yes |
 | button | Refresh configuration, Sync clock, Reboot sensor, Reflash firmware, Reset settings to defaults | no |
 | number | Advertising interval, Measure interval, Temperature offset, Humidity offset | no |
 | select | TX power, Display temperature unit, Smiley, Display content, Advertising type | no |

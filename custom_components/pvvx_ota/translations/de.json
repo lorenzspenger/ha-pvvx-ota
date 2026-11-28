@@ -292,8 +292,8 @@
       "fix_flow": {
         "step": {
           "confirm": {
-            "title": "Vorherige Einstellungen wiederherstellen",
-            "description": "Die Konfiguration von {name} wurde zurückgesetzt. Advertising-Typ und Verschlüsselung können sich geändert haben, prüfe daher den BTHome-Eintrag in Home Assistant. Wähle „Senden“, um die vor dem Zurücksetzen gespeicherten Einstellungen auf den Sensor zurückzuschreiben (auch das Verschlüsselungs-Flag, wenn es an war und der Sensor den Schlüssel noch hat). Das Problem verschwindet von selbst, sobald ein Lesen wieder die gespeicherten Einstellungen zeigt."
+            "title": "Einstellungen von vor dem letzten Flash oder Reset wiederherstellen",
+            "description": "Die Konfiguration von {name} wurde zurückgesetzt. Advertising-Typ und Verschlüsselung können sich geändert haben, prüfe daher den BTHome-Eintrag in Home Assistant. Wähle „Senden“, um die vor dem Zurücksetzen gespeicherten Einstellungen auf den Sensor zurückzuschreiben (auch das Verschlüsselungs-Flag, wenn es an war und der Sensor den Schlüssel noch hat). Das Problem verschwindet von selbst, sobald ein Lesen wieder die gespeicherten Einstellungen zeigt. Wähle stattdessen „Ignorieren“, um die aktuellen Einstellungen zu behalten; die gespeicherten werden dann verworfen."
           }
         },
         "error": {
@@ -314,7 +314,7 @@
     },
     "settings_differ_after_flash": {
       "title": "{name}: Einstellungen weichen von vor dem Flash ab",
-      "description": "Der Flash hat einige Einstellungen des Sensors geändert. Sie werden nicht automatisch zurückgeschrieben: Drücke auf der Geräteseite des Sensors „Vorherige Einstellungen wiederherstellen“, wenn du sie zurückhaben möchtest. Die Meldung verschwindet von selbst, sobald die Einstellungen wieder übereinstimmen."
+      "description": "Der Flash hat einige Einstellungen des Sensors geändert. Sie werden nicht automatisch zurückgeschrieben: Drücke auf der Geräteseite des Sensors „Einstellungen von vor dem letzten Flash oder Reset wiederherstellen“, wenn du sie zurückhaben möchtest, oder wähle „Ignorieren“, um die aktuellen Einstellungen zu behalten (die gespeicherten werden dann verworfen). Die Meldung verschwindet von selbst, sobald die Einstellungen wieder übereinstimmen."
     },
     "flash_failed": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
@@ -342,7 +342,7 @@
         "name": "Firmware neu flashen"
       },
       "restore_config": {
-        "name": "Vorherige Einstellungen wiederherstellen"
+        "name": "Einstellungen von vor dem letzten Flash oder Reset wiederherstellen"
       },
       "reset_defaults": {
         "name": "Einstellungen auf Standard zurücksetzen"

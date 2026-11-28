@@ -317,7 +317,7 @@ async def test_first_reads_are_staggered_while_ha_starts(hass: HomeAssistant, en
 
 
 async def test_restore_works_from_the_snapshot_without_any_read(hass: HomeAssistant, enable_bluetooth, fast_batch):
-    """No settings entity enabled, so no first read: "Restore previous settings" still has what it needs."""
+    """No settings entity enabled, so no first read: "Restore settings from before the last flash or reset" still has what it needs."""
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=SAMPLE))

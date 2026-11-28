@@ -78,7 +78,7 @@ class ReflashButton(PvvxConfigEntity, ButtonEntity):
     _attr_device_class = ButtonDeviceClass.UPDATE
 
     warning = (
-        "Takes about 1.5 to 3 minutes on a good link (longer on a weak one); settings may reset (Restore previous settings undoes that); "
+        "Takes about 1.5 to 3 minutes on a good link (longer on a weak one); settings may reset (Restore settings from before the last flash or reset undoes that); "
         "an interrupted flash keeps the old firmware."
     )
 
