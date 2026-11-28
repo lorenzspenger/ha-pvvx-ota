@@ -5,14 +5,17 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from homeassistant.components import bluetooth
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from . import config as cfgmod
 from .const import DOMAIN
+from .pairing import node_name
 from .shared import PvvxConfigEntry, get_shared
 
 TO_REDACT = {"bindkey", "bind_key", "key", "pin", "pincode", "password", "token", "passkey"}
@@ -30,8 +33,29 @@ class _Pseudonyms:
     only its last three bytes ("XX:XX:XX:0A:CF:E5"), enough to tell sensors and proxies apart and to match them with
     the log; a proxy name (it can hold a room) becomes "proxy_N" per proxy, numbered in order of appearance."""
 
-    def __init__(self) -> None:
+    def __init__(self, names: dict[str, str] | None = None) -> None:
         self._proxies: dict[str, str] = {}
+        self._scanners: dict[str, str] = {}
+        self._names = {k.lower(): v for k, v in (names or {}).items() if len(k) >= 3}
+        self._compile()
+
+    def _compile(self) -> None:
+        keys = sorted({*self._names, *self._scanners}, key=len, reverse=True)
+        self._names_re = re.compile("|".join(map(re.escape, keys)) or r"(?!)", re.I)
+
+    def known_proxy(self, source: str, *names: str) -> None:
+        """A scanner whose name is known: its node name becomes its "proxy_N"."""
+        for name in names:  # numbered only when the name shows up, so the order of appearance still counts
+            if len(name) >= 3:
+                self._scanners[name.lower()] = source
+        self._compile()
+
+    def known(self, text: str) -> str:
+        """Entry title, device, area and proxy names in free text (error texts name them without a "(<MAC>)")."""
+        return self._names_re.sub(lambda m: self._label(m.group(0).lower()), text)
+
+    def _label(self, key: str) -> str:
+        return self._names[key] if key in self._names else self._proxy(self._scanners[key])
 
     @staticmethod
     def mac(text: str) -> str:
@@ -60,6 +84,7 @@ class _Pseudonyms:
         if isinstance(value, (list, tuple)):
             return [self.walk(v, key) for v in value]
         if isinstance(value, str):
+            value = self.known(value)
             return self.link(value) if key in _LINK_KEYS else self.named(value)
         return value
 
@@ -135,5 +160,23 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: PvvxCon
         "entities": _entity_ids(entities, address),
         "domain": DOMAIN,
     }
-    redacted: dict[str, Any] = _Pseudonyms().walk(async_redact_data(data, TO_REDACT))
+    names: dict[str, str] = {entry.title: _title(entry.title)}
+    area_reg = ar.async_get(hass)
+    for n, device_id in enumerate(sorted(device_ids), 1):
+        if (device := dev_reg.async_get(device_id)) is None:
+            continue
+        for text in (device.name, device.name_by_user):
+            if text:
+                names[text] = f"device_{n}"
+        if device.area_id and (area := area_reg.async_get_area(device.area_id)):
+            names[area.name] = "area"
+    pseudonyms = _Pseudonyms(names)
+    try:
+        scanners = list(bluetooth.async_current_scanners(hass))
+    except Exception:  # noqa: BLE001 - the dump must not fail because Bluetooth is not set up
+        scanners = []
+    for scanner in scanners:
+        scanner_name = str(getattr(scanner, "name", "") or "")
+        pseudonyms.known_proxy(str(scanner.source), node_name(scanner_name))
+    redacted: dict[str, Any] = pseudonyms.walk(async_redact_data(data, TO_REDACT))
     return redacted

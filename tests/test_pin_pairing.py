@@ -268,6 +268,44 @@ async def test_diagnostics_hide_addresses_and_proxy_names_consistently(hass: Hom
     assert diag["devices"][0]["connections"] == [[dr.CONNECTION_BLUETOOTH, "XX:XX:XX:" + MAC[9:]]]
 
 
+async def test_diagnostics_hide_names_in_last_flash_error_texts(hass: HomeAssistant, enable_bluetooth):
+    import json
+    import re
+
+    from custom_components.pvvx_ota.device import SilentLinkError
+    from custom_components.pvvx_ota.ota import PairingRequiredError
+
+    title = "ATC Kitchen top (00:00:01)"
+    entry = bonded_entry(hass)
+    hass.config_entries.async_update_entry(entry, title=title)
+    node = "kitchen-proxy"
+    scanner = SimpleNamespace(name=f"{node} ({PROXY})", source=PROXY)
+    weak = f"weak signal: -92 dBm via {node}, a flash through this link may be slow or fail"
+    pairing = PairingRequiredError(f"{title}: the bond with the paired proxy does not work any more: {title}")
+    silent = SilentLinkError(f"{title}: no reply on the encrypted link (the bond is not accepted)")
+    entry.runtime_data = SimpleNamespace(
+        raw=None,
+        hw_id=None,
+        capabilities=set(),
+        last_clock_read=None,
+        drift=SimpleNamespace(last=None),
+        last_flash={
+            "result": f"failed: {pairing} ({weak})",
+            "again": f"failed: {silent}",
+            "mixed": f"{title.upper()} via {node.upper()} {MAC}",
+        },
+        snapshot=None,
+    )
+    with patch("custom_components.pvvx_ota.diagnostics.bluetooth.async_current_scanners", return_value=[scanner]):
+        diag = await async_get_config_entry_diagnostics(hass, entry)
+    text = json.dumps(diag, default=str)
+    assert not re.search(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", text, re.IGNORECASE)
+    for hidden in ("kitchen", "Kitchen", "KITCHEN", "ATC Kitchen", MAC, PROXY):
+        assert hidden not in text
+    assert "proxy_1" in diag["last_flash"]["result"]
+    assert diag["last_flash"]["again"].startswith("failed: sensor (00:00:01): no reply")
+
+
 def test_diagnostics_link_forms():
     from custom_components.pvvx_ota.diagnostics import _Pseudonyms
 
