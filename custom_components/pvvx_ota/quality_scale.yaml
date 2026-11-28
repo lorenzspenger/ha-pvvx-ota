@@ -132,7 +132,7 @@ rules:
     comment: Entity names come from translation keys in strings.json (English and German); the update entity uses the device name. Not translated: the English text of the warning attribute of settings entities, the release summary and beta notes of the update entity, and the note in the response of set_encryption.
   exception-translations:
     status: done
-    comment: Every raised error is a translation key under exceptions in strings.json (en and de, tests/test_translations.py checks keys and placeholders). Timeout, lost link, slow link and not-a-pvvx-sensor errors have complete translated texts; other sensor errors (reported by the device, pairing, clock, configuration, calibration) and a failed flash put the sensor's English error text after the translated sentence, and so does the flash_failed repair issue.
+    comment: Every raised error is a translation key under exceptions in strings.json (en and de, tests/test_translations.py checks keys and placeholders). Timeout, lost link, slow link and not-a-pvvx-sensor errors have complete translated texts, also for a failed flash and its repair issue (flash_failed_* keys); other sensor errors (reported by the device, pairing, clock, configuration, calibration) and other flash failures put the sensor's English error text after the translated sentence. The technical detail of a flash failure is always in the log.
   icon-translations:
     status: done
     comment: icons.json has an icon for every entity and every action; the two entities whose device class has its own icon (update, restart) use that.

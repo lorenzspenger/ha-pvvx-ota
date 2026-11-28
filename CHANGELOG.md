@@ -6,6 +6,12 @@
 - **After a Home Assistant restart the restore button is no longer available for a sensor whose saved settings were already dropped,** without waiting for a read.
 - **The restore button is called *Restore settings from before the last flash or reset*** (German: *Einstellungen von vor dem letzten Flash oder Reset wiederherstellen*). The two repair texts mention *Ignore*.
 - **Updating keeps things as they are:** saved settings of earlier versions are dropped unless a settings repair for the sensor is open.
+- **A flash that cannot connect to the sensor now raises the *firmware update failed* repair issue too,** with a text of its own. A refused request (battery too low, version not available) still raises none.
+- **Failed flashes are translated (English and German),** in the error and in the repair issue, for a timeout, a lost link, a too slow link and a flash that ended without a clear result. Other failures keep the sensor's English text after the translated sentence; the technical detail stays in the log.
+- **A flash started without a known battery voltage says so:** the update entity shows `battery_check` while no recent voltage is known and the last flash record says the check was not done. The flash is not blocked.
+- **A timeout while the end marker is written, or a flash that times out after it, counts as "may have been applied":** the version is read back and the carried key and the saved settings are kept, instead of the flash being treated as failed.
+- **`update.install` or `flash_latest` with the version that is currently offered no longer needs a pinned image** and works for a release that the table of verified releases does not list yet.
+- **Docs: how to stop a running flash, and *Skip* for a sensor that stays on an older release.**
 - **PIN pairing gives up on a sensor that is not reached after about 35 s instead of 52 s or more, and the integration now waits long enough for it to end,** so the one retry works and Home Assistant no longer connects while the proxy still holds the link. **Recompile your proxies with the pairing package (now version 3);** until then the *pairing package out of date* repair issue shows.
 - **The *pairing package out of date* repair issue clears by itself** when the proxy reports the current version, not only at the next pairing.
 - **The *could not be paired with its PIN* repair issue is removed** when the sensor is added without a PIN and when its entry is deleted.

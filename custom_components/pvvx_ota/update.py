@@ -18,7 +18,7 @@ from homeassistant.components.update import (
 )
 from homeassistant.const import CONF_ADDRESS, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, SupportsResponse, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -53,7 +53,7 @@ from .const import (
     WEAK_RSSI,
 )
 from .device import SilentLinkError, async_connected, describe_link, expected_path
-from .errors import ha_error, ota_error, validation_error
+from .errors import flash_error, flash_reason, ha_error, ota_error, validation_error
 from .firmware import (
     HISTORY_PAGE,
     Catalog,
@@ -460,6 +460,8 @@ class PvvxUpdateEntity(UpdateEntity):
                 attrs["board"] = self._catalog.board_for(self._hw_id)
             except FirmwareError:
                 attrs["board"] = None
+        if (note := self._battery_unknown_note()) is not None:
+            attrs["battery_check"] = note
         if self._catalog_error:
             attrs["last_error"] = self._catalog_error
         path = expected_path(self.hass, self._address)
@@ -633,9 +635,11 @@ class PvvxUpdateEntity(UpdateEntity):
             catalog = await shared.source.async_catalog()
         except FirmwareError as err:
             raise validation_error("catalog_needed_for_version", error=err) from err
-        self._pin(wanted, self._hw_id, catalog)  # refuses before the queue and before any connection
         target = choose_target(catalog, self._hw_id, self.beta_wanted)
-        return None if wanted == target.version and not target.is_beta else wanted
+        if wanted == target.version and not target.is_beta:
+            return None  # the offered release: the latest path, no pinned image needed
+        self._pin(wanted, self._hw_id, catalog)  # refuses before the queue and before any connection
+        return wanted
 
     async def async_flash_file(self, path: str, force: bool = False, skip_board_check: bool = False) -> None:
         """Entity service: flash a local image (the file name must name the device's board, unless ``skip_board_check``)."""
@@ -701,11 +705,19 @@ class PvvxUpdateEntity(UpdateEntity):
             self._battery_note = "only a battery percentage is available, not converted to volts"
         return None
 
-    def _check_battery(self, force: bool) -> None:
+    def _battery_unknown_note(self) -> str | None:
+        """Why a flash would go ahead without a battery check (no fresh voltage known), None when a voltage is known."""
+        if self._battery_voltage() is not None:
+            return None
+        return f"battery level unknown ({self._battery_note}): a flash starts without a battery check"
+
+    def _check_battery(self, force: bool, record: dict[str, Any] | None = None) -> None:
         """Refuse to flash a nearly empty sensor (a flash that dies half way is not what you want)."""
         volts = self._battery_voltage()
         limit = float(self._entry.options.get(CONF_MIN_BATTERY_V, MIN_BATTERY_V))
         if volts is None:
+            if record is not None:
+                record["battery"] = f"unknown, not checked ({self._battery_note})"
             _LOGGER.warning("%s: battery voltage unknown (%s); flashing anyway", self._name, self._battery_note)
         elif volts < limit:
             if not force:
@@ -827,7 +839,7 @@ class PvvxUpdateEntity(UpdateEntity):
             if notice:
                 _LOGGER.warning("%s", notice)
             try:
-                self._check_battery(force)
+                self._check_battery(force, record)
                 # a forced local file may go without any catalog: then there is no board to check it against
                 catalog: Catalog | None = None
                 if not (local is not None and skip_board_check):
@@ -925,10 +937,13 @@ class PvvxUpdateEntity(UpdateEntity):
             except OtaError as err:
                 text = f"{err} ({notice})" if notice else str(err)
                 unverified = isinstance(err, OtaUnverified)
+                reason = flash_reason(err)
+                if notice and reason != "unverified":
+                    reason = None  # the weak-signal hint is English text: keep it, with the reason, in the shown text
                 record["result"] = f"unverified: {text}" if unverified else f"failed: {text}"
                 if self._store_cfg.entry_alive:  # a removed entry gets no issue
                     self._store_cfg.flash_failed(
-                        text
+                        text, reason
                     )  # stays until a later flash, or the version check below, shows the new version
                 _LOGGER.warning("%s: flash %s: %s", self._name, "not confirmed" if unverified else "failed", text)
                 if unverified and session is not None:
@@ -937,7 +952,16 @@ class PvvxUpdateEntity(UpdateEntity):
                     # the image may have been applied: read the version back like after a normal flash
                     session.start_quiet(POST_FLASH_QUIET)
                     self._schedule_check(session, expected, unverified=True)
-                raise ha_error("flash_failed", name=self._name, error=text) from err
+                raise flash_error(self._name, reason, text) from err
+            except ServiceValidationError:
+                raise  # a refused request (battery, version, board): nothing went wrong with the sensor
+            except HomeAssistantError as err:
+                # no connection (not connectable, timeout, connect failed): the same repair issue as a failed transfer
+                record["result"] = f"failed before the transfer: {err}"
+                if self._store_cfg.entry_alive:
+                    self._store_cfg.flash_failed(str(err), "connect")
+                _LOGGER.warning("%s: flash failed before the transfer: %s", self._name, err)
+                raise
             except asyncio.CancelledError:
                 if session is not None and session.stop_requested:
                     # the entry is being unloaded before the end marker: the sensor keeps its old firmware

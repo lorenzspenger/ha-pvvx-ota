@@ -6,6 +6,10 @@ Back to the [README](../README.md).
 
 Open an [issue](https://github.com/lorenzspenger/ha-pvvx-ota/issues) and attach the sensor entry's *Download diagnostics* (*Settings → Devices & services → pvvx Thermometer OTA →* the sensor *→ ⋮*) and the log lines containing `pvvx_ota`. Diagnostics redact PINs, keys, Bluetooth addresses (all but the last three bytes), user-chosen names; look through the log before you paste it anyway.
 
+## Stopping a flash that is running
+
+Reload or disable the sensor's entry (*Settings → Devices & services → pvvx Thermometer OTA*). A transfer that has not sent the end marker yet stops at once and the sensor keeps its old firmware. After the end marker the transfer is left to finish, because the sensor may be applying the image; the version check afterwards settles the result. Do not pull the battery during a transfer.
+
 ## Slow links
 
 A flash is judged on its first seconds: if fewer than about 15 blocks/s get through (a normal link does 60 and more), the fast connection parameters are requested once more and measured again; if it is still that slow the flash is stopped **before the end marker**, so the sensor keeps its old firmware, and the failure says the rate, the proxy and the signal ("link too slow ... try again later or move the sensor's pairing to a closer proxy"; the usual failed-flash repair issue appears). Before a flash a warning is logged when the proxy it will use hears the sensor below -75 dBm (never a refusal), and the update entity's attributes `expected_proxy` and `expected_proxy_rssi` show which proxy that is.

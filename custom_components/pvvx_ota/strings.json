@@ -189,6 +189,18 @@
     "flash_failed": {
       "message": "Flashing {name} failed: {error}"
     },
+    "flash_failed_timeout": {
+      "message": "Flashing {name} failed: the sensor did not answer in time. The sensor keeps its old firmware; try again or move a Bluetooth proxy closer."
+    },
+    "flash_failed_link_lost": {
+      "message": "Flashing {name} failed: the Bluetooth link was lost during the transfer. The sensor keeps its old firmware; try again or move a Bluetooth proxy closer."
+    },
+    "flash_failed_slow_link": {
+      "message": "Flashing {name} failed: the Bluetooth link is too slow. The transfer was stopped before the end and the sensor keeps its old firmware; move a Bluetooth proxy closer and try again."
+    },
+    "flash_failed_unverified": {
+      "message": "Flashing {name} did not end with a clear result: the firmware may or may not have been applied. The version is read again shortly; the \"flash may not have been applied\" issue shows the outcome."
+    },
     "pin_needs_confirmation": {
       "message": "Refused: with a PIN set, Home Assistant and its proxies can no longer connect to the sensor unless a proxy holds a bond for it; TelinkMiFlasher can remove the PIN. Call again with confirm: true if you really want this."
     },
@@ -319,6 +331,26 @@
     "flash_failed": {
       "title": "{name}: firmware update failed",
       "description": "The last firmware operation on this sensor failed: {error}. The sensor keeps running its old firmware (a failed transfer is not applied). Move a Bluetooth proxy closer, check the sensor's battery and try again; the issue clears itself after the next successful flash or once a read shows the latest firmware."
+    },
+    "flash_failed_timeout": {
+      "title": "{name}: firmware update failed",
+      "description": "The sensor did not answer in time during the last firmware operation. The sensor keeps its old firmware. Move a Bluetooth proxy closer and try again; the issue clears itself after the next successful flash or once a read shows the latest firmware."
+    },
+    "flash_failed_link_lost": {
+      "title": "{name}: firmware update failed",
+      "description": "The Bluetooth link was lost during the last firmware transfer. The sensor keeps its old firmware. Move a Bluetooth proxy closer and try again; the issue clears itself after the next successful flash or once a read shows the latest firmware."
+    },
+    "flash_failed_slow_link": {
+      "title": "{name}: firmware update failed",
+      "description": "The Bluetooth link was too slow for the last firmware transfer, which was stopped before the end. The sensor keeps its old firmware. Move a Bluetooth proxy closer and try again; the issue clears itself after the next successful flash or once a read shows the latest firmware."
+    },
+    "flash_failed_unverified": {
+      "title": "{name}: firmware update failed",
+      "description": "The last firmware transfer did not end with a clear result, so the image may or may not have been applied. The version is read again shortly: with the new version this issue clears, otherwise the \"flash may not have been applied\" issue explains what to do."
+    },
+    "flash_failed_connect": {
+      "title": "{name}: firmware update failed",
+      "description": "Home Assistant could not connect to the sensor for the last firmware operation, so nothing was sent and the sensor keeps its old firmware. pvvx sensors are connectable only part of the time; check that a Bluetooth proxy hears the sensor and try again. The issue clears itself after the next successful flash or once a read shows the latest firmware."
     },
     "firmware_unverified": {
       "title": "{name}: firmware not verified",
