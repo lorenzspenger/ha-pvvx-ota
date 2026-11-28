@@ -1,6 +1,6 @@
 """Gaps the 2026-11-28 review listed under "Test coverage of the reviewed paths" that no other test file covers:
 a flash while the post-flash check is running (B1), a timeout on the end-marker write (R1) and the key write-back
-(R2). R1 and R2 are open: their tests are marked ``xfail`` and show the expected behaviour."""
+(R2). R2 is open: its tests are marked ``xfail`` and show the expected behaviour."""
 
 import asyncio
 from unittest.mock import patch
@@ -54,11 +54,6 @@ async def test_a_flash_is_refused_while_the_check_of_the_one_before_is_running(
 # -- R1: the end-marker write times out ----------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    reason="R1: an OtaTimeout on the end-marker write is re-raised as a plain failure (ota._end_transfer), so the marker "
-    "is cleared, the session ended and the carried key dropped although the sensor may have applied the image",
-    strict=True,
-)
 async def test_a_timeout_on_the_end_marker_write_is_an_unconfirmed_flash(
     hass: HomeAssistant, enable_bluetooth, fast_batch
 ):
