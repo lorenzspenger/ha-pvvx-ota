@@ -199,6 +199,7 @@ async def test_without_a_catalog_the_skip_flag_flashes_but_every_other_check_sti
     assert client.writes and client.writes[-1][:2] == b"\x02\xff"  # flashed to the end marker
     assert "WITHOUT checking" in caplog.text and "whatever_name.bin" in caplog.text and "ATC_000001" in caplog.text
     # the signature, size and header checks stay
+    hass.config_entries.async_entries(DOMAIN)[0].runtime_data.end_session()  # the first flash's check is not under test
     client.writes.clear()
     with no_catalog(), patch_connection(client), pytest.raises(Exception, match="KNLT|signature|Telink"):
         await flash_file(hass, write(tmp, "ATC_v5b.bin", b"junk" * 40), skip_board_check=True)

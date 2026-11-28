@@ -195,6 +195,9 @@
     "flash_running": {
       "message": "A firmware flash is running. Try again when it has finished."
     },
+    "flash_unsettled": {
+      "message": "The version check after the last flash of {name} is still pending or running. Wait until it has ended (about four minutes), then flash again."
+    },
     "value_mismatch": {
       "message": "{name}: the sensor stored {stored} instead of the requested {requested}."
     },
@@ -323,7 +326,7 @@
     },
     "flash_unconfirmed": {
       "title": "{name}: flash may not have been applied",
-      "description": "The firmware was sent, but the new version could not be read back afterwards, so it is not known whether the flash was applied. The installed version shown may be out of date. Check that the sensor advertises again (a battery pull restarts it), then press the Refresh configuration button (it is disabled by default: enable it on the sensor's device page first); the issue clears itself when the sensor answers with the new version."
+      "description": "The firmware was sent, but the new version could not be read back afterwards, so it is not known whether the flash was applied. The installed version shown may be out of date. Check that the sensor advertises again (a battery pull restarts it), then press the Refresh configuration button (it is disabled by default: enable it on the sensor's device page first); the next successful read settles it, also after a restart of Home Assistant: with the new version the issue clears, with another version it is replaced by the \"firmware update failed\" issue."
     },
     "pairing_package_outdated": {
       "title": "{proxy}: pairing package out of date",

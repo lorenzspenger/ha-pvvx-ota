@@ -37,6 +37,7 @@ from .const import (
     CONF_PIN,
     CONF_PIN_BONDED,
     CONF_SNAPSHOT,
+    CONF_VERIFY_PENDING,
     CONF_VERSION,
     DOMAIN,
     FIRST_READ_RETRY,
@@ -98,6 +99,9 @@ class ConfigStore:
         self.quiet_until = 0.0  # event-loop time until which nothing else should connect (sensor is rebooting)
         self._unwatch: Callable[[], None] | None = None  # BTHome readings watched while encryption_changed is open
         self.first_read: asyncio.Task[None] | None = None  # the background first read of this setup (tests await it)
+        self.read_seq = (
+            0  # counts the reads that set ``raw`` (a notification without a new read must not settle anything)
+        )
         self.session: FlashSession | None = None  # the flash (or the post-flash check) of this sensor that is under way
 
     # -- state ---------------------------------------------------------
@@ -183,6 +187,7 @@ class ConfigStore:
     def set_raw(self, raw: bytes) -> None:
         """Record a freshly read block (and the version/hardware id it carries)."""
         self.raw = raw
+        self.read_seq += 1  # a fresh read: the update entity settles an unconfirmed flash on it
         if self._unreachable:
             self._unreachable = False
             _LOGGER.info("%s is reachable again", self.name)
@@ -259,12 +264,27 @@ class ConfigStore:
     def carry_active(self) -> bool:
         return self.session is not None and self.session.carry_active
 
-    def begin_flash(self) -> FlashSession:
+    def begin_flash(self, inherit: bool = False) -> FlashSession:
         """A flash starts (connection open, block read): remember the settings and open the session that owns the flash state.
-        A session that is still waiting for its check is replaced (its timer stops, its carried key is dropped)."""
+        A session that is still waiting for its check is replaced (its timer stops, its carried key is dropped).
+        ``inherit``: an earlier flash is unconfirmed, so what it held is still the state to return to: the snapshot stays
+        (the sensor now shows the post-flash block) and the key and coefficients its session carries move to the new one."""
+        old = self.session if inherit else None
+        carried = (
+            None if old is None else (old.carry_key, old.carry_calib, old.carry_active)
+        )  # read before end_session clears them
         self.end_session()
-        self.take_snapshot()
+        if not (inherit and self.snapshot):
+            self.take_snapshot()
         session = self.session = FlashSession(self)
+        if carried is not None and (carried[0] is not None or carried[1] is not None or carried[2]):
+            key, calib, active = carried
+            if key is not None:
+                session.set_carry_key(key)
+            if calib is not None:
+                session.set_carry_calib(calib)
+            session.carry_active = active
+            session.inherited = True
         session.transfer_task = asyncio.current_task()
         session.transferring = True
         return session
@@ -282,8 +302,23 @@ class ConfigStore:
         if current is None or (session is not None and session is not current):
             return
         current.stop_timer()
+        task = current.verify_task
+        if task is not None and not task.done() and task is not asyncio.current_task():
+            task.cancel()  # a check that is still running must not work on, or clear the marker of, a newer flash
         current.clear_carry()
         self.session = None
+
+    def clear_verify_marker(self) -> None:
+        """Drop the persisted post-flash marker, whatever session (if any) wrote it."""
+        entry = self.entry
+        if self.entry_alive and CONF_VERIFY_PENDING in entry.data:
+            data = {k: v for k, v in entry.data.items() if k != CONF_VERIFY_PENDING}
+            self.hass.config_entries.async_update_entry(entry, data=data)
+
+    def forget_pending_key(self) -> None:
+        """The flash did not change the firmware: nobody needs to carry a key any more."""
+        self.clear_carry()
+        self._drop_pending()
 
     def clear_carry(self) -> None:
         if self.session is not None:
@@ -294,7 +329,8 @@ class ConfigStore:
         new version is unknown, so it may) and encryption is on, read the key now, because the new firmware starts with a new
         random one. It only lives in memory until the post-flash check has written it back."""
         session = self.session or self.open_session()
-        session.clear_carry()
+        if not session.inherited:
+            session.clear_carry()  # an inherited carry (from an unconfirmed flash) is what the sensor no longer holds
         old = cfgmod.version_of(raw)
         if target is not None and not cfgmod.crosses_eep_boundary(old, target):
             return

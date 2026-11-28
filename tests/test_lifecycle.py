@@ -572,10 +572,9 @@ async def test_unconfirmed_flash_to_a_newer_version_clears_on_any_read_at_or_abo
     entry, entity, ctx = await _unconfirmed_entity(hass, FakeClient(cfg=HW0), expected=HW0[1] + 1)
     try:
         reg = ir.async_get(hass)
-        entity._store(HW0[1], 0)  # still the old one: not applied
-        assert reg.async_get_issue(DOMAIN, UNCONFIRMED.format(entry.entry_id))
         entity._store(HW0[1] + 2, 0)  # newer than expected
         assert reg.async_get_issue(DOMAIN, UNCONFIRMED.format(entry.entry_id)) is None
+        assert reg.async_get_issue(DOMAIN, ISSUE) is None  # settled as done
     finally:
         [c.stop() for c in ctx]
 
@@ -587,12 +586,9 @@ async def test_unconfirmed_flash_to_an_older_version_needs_that_exact_version(
     entry, entity, ctx = await _unconfirmed_entity(hass, FakeClient(cfg=HW0), expected=older)
     try:
         reg = ir.async_get(hass)
-        entity._store(HW0[1], 0)  # the installed version again: at or above, but the flash was not applied
-        assert reg.async_get_issue(DOMAIN, UNCONFIRMED.format(entry.entry_id))
-        entity._store(HW0[1] + 1, 0)
-        assert reg.async_get_issue(DOMAIN, UNCONFIRMED.format(entry.entry_id))
         entity._store(older, 0)
         assert reg.async_get_issue(DOMAIN, UNCONFIRMED.format(entry.entry_id)) is None
+        assert reg.async_get_issue(DOMAIN, ISSUE) is None  # exactly the older version: done
     finally:
         [c.stop() for c in ctx]
 

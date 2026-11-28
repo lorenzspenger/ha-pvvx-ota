@@ -196,9 +196,10 @@ class PvvxUpdateEntity(UpdateEntity):
         self._hw_id: int | None = entry.data.get(CONF_HW_ID)
         self._version: int | None = entry.data.get(CONF_VERSION)
         self._verifying = False  # the transfer is over, the version check has not ended: shown as in progress
-        self._unconfirmed: tuple[int, bool] | None = (
-            None  # (expected version, must match exactly) of an unconfirmed flash
+        self._unconfirmed: tuple[int | None, bool] | None = (
+            None  # (expected version or None, must match exactly) of an unconfirmed flash; also in the verify_pending marker
         )
+        self._seen_read = -1  # the store's read counter at the last evaluation of an unconfirmed flash
         self._catalog: Catalog | None = None
         self._catalog_error: str | None = None
         self._battery_note = ""  # why the last battery voltage lookup found nothing (for the log)
@@ -319,10 +320,15 @@ class PvvxUpdateEntity(UpdateEntity):
         if self._store_cfg.raw is None:
             return
         ver, hw = parse_cfg(self._store_cfg.raw)
-        if ver is not None and (ver, hw) != (self._version, self._hw_id):
+        if ver is None:
+            return
+        if (ver, hw) != (self._version, self._hw_id):
             self._version, self._hw_id = ver, hw
             self._clear_flash_issues(ver)
             self.async_write_ha_state()
+        if self._seen_read != self._store_cfg.read_seq:  # a fresh read, not a notification about an old block
+            self._seen_read = self._store_cfg.read_seq
+            self._check_unconfirmed(ver)
 
     @callback
     def _registry_event(self, event: Any) -> None:
@@ -521,16 +527,54 @@ class PvvxUpdateEntity(UpdateEntity):
         if target is not None and ver >= target.version:
             self._store_cfg.flash_succeeded()
 
+    @staticmethod
+    def _version_differs(ver: int, expected: int | None, exact: bool) -> bool:
+        """The read version is not what the flash should have left: not the expected one (a flash to an older release than the
+        installed one), or below it (a newer sensor firmware than the expected one still counts as done)."""
+        return expected is not None and ((ver != expected) if exact else (ver < expected))
+
+    def _wrong_version(self, ver: int, expected: int) -> None:
+        """A check or a later read found another version than the flash should have left: the image was not applied."""
+        text = f"after the flash the sensor reports V{fmt_version(ver)} instead of V{fmt_version(expected)}"
+        _LOGGER.warning("%s: %s; the new firmware was probably not applied", self._name, text)
+        if self._store_cfg.entry_alive:
+            self._store_cfg.flash_failed(text)
+        self._store_cfg.forget_pending_key()
+
     def _check_unconfirmed(self, ver: int) -> None:
-        """A successful read while a flash is unconfirmed: the issue clears when the version is at or above the expected one,
-        changed or not (a reflash of the installed version never changes it). A flash to an older version than the one that
-        was installed counts as done only when the read version equals it."""
+        """A successful read while a flash is unconfirmed settles it, once: at or above the expected version (changed or not, a
+        reflash of the installed version never changes it; a flash to an older version counts only when the read version equals
+        it) the issue clears and the after-flash work runs; another version raises flash_failed instead."""
         if self._unconfirmed is None:
             return
         expected, exact = self._unconfirmed
-        if (ver == expected) if exact else (ver >= expected):
-            self._unconfirmed = None
-            self._store_cfg.flash_succeeded()
+        self._unconfirmed = None
+        session = self._drop_unconfirmed()
+        if self._version_differs(ver, expected, exact):
+            assert expected is not None
+            self._wrong_version(ver, expected)
+            self._store_cfg.end_session(session)
+            return
+        self._store_cfg.flash_succeeded()
+        self._entry.async_create_task(self.hass, self._async_after_settled(session), "pvvx_ota after-flash work")
+
+    async def _async_after_settled(self, session: FlashSession | None) -> None:
+        try:
+            await self._store_cfg.async_after_flash()  # uses the key the session still carries, if any
+        except HomeAssistantError as err:
+            _LOGGER.warning("%s: the work after the flash failed: %s", self._name, err)
+        finally:
+            self._store_cfg.end_session(session)
+
+    def _drop_unconfirmed(self) -> FlashSession | None:
+        """Forget the unconfirmed state (memory, issue, marker). Returns the session that still held its carry, if any."""
+        self._unconfirmed = None
+        marker = self._entry.data.get(CONF_VERIFY_PENDING)
+        if isinstance(marker, dict) and marker.get("state") == "unconfirmed":
+            self._store_cfg.clear_verify_marker()
+        self._store_cfg.flash_unconfirmed_cleared()
+        session = self._store_cfg.session
+        return session if session is not None and session.state == "unconfirmed" else None
 
     def _store(self, ver: int | None, hw: int | None) -> None:
         if ver is None:
@@ -730,6 +774,32 @@ class PvvxUpdateEntity(UpdateEntity):
             "the transfer is stopped early if it is too slow"
         )
 
+    def _refuse_while_checking(self) -> None:
+        """A flash must not start while the check of the one before is pending or running: it needs the key, coefficients and
+        snapshot that flash holds. (An unconfirmed outcome does not block: the new flash takes them over, see begin_flash.)"""
+        session = self._store_cfg.session
+        if session is not None and not session.transferring and session.state != "unconfirmed":
+            raise validation_error("flash_unsettled", name=self._name)
+
+    async def _wait_quiet(self) -> None:
+        """The sensor is rebooting (after a flash, a reboot or a setting): wait out what is left of the quiet period."""
+        session = self._store_cfg.session
+        wait = (
+            max(session.quiet_until if session else 0.0, self._store_cfg.quiet_until)
+            - asyncio.get_running_loop().time()
+        )
+        if wait <= 0:
+            return
+        wait = min(wait, POST_FLASH_QUIET)
+        _LOGGER.debug("%s: waiting %.0f s for the sensor to finish rebooting before the flash", self._name, wait)
+        self._attr_in_progress = True  # shown like a queued flash
+        self.async_write_ha_state()
+        try:
+            await asyncio.sleep(wait)
+        finally:
+            self._attr_in_progress = False
+            self.async_write_ha_state()
+
     async def _async_flash(
         self,
         local: bytes | None,
@@ -741,11 +811,14 @@ class PvvxUpdateEntity(UpdateEntity):
         shared = get_shared(self.hass)
         assert shared.source is not None
         async with self._firmware_slot(shared):
+            self._refuse_while_checking()
+            await self._wait_quiet()
             record: dict[str, Any] = {"started": dt_util.utcnow().isoformat(), "result": "failed before the transfer"}
             keep_carry = False  # the carried key stays for the post-flash check (the image went over, or may have)
             session: FlashSession | None = None
             check_follows = False  # a post-flash version check is scheduled: the entity stays in progress until it ends
             expected: int | None = None  # the version byte this flash should leave on the sensor (None: a local file)
+            exact = False  # the flash goes to an older release than the installed one: only exactly that version counts
             notice = self._weak_signal_notice()
             if notice:
                 _LOGGER.warning("%s", notice)
@@ -761,10 +834,16 @@ class PvvxUpdateEntity(UpdateEntity):
                     ver, hw = parse_cfg(raw)
                     if ver is None:
                         raise FirmwareError("device did not answer like pvvx custom firmware; not flashing")
+                    inherit = self._unconfirmed is not None  # an earlier flash is still unconfirmed
+                    if inherit:
+                        # this read is not allowed to settle it (the new flash's own check decides); the snapshot and the
+                        # key/coefficients it still holds go to the new flash
+                        self._drop_unconfirmed()
                     self._store(ver, hw)
                     self._store_cfg.set_raw(raw)
                     await self._store_cfg._auto_clock(client, raw)  # never fatal
-                    session = self._store_cfg.begin_flash()  # snapshot (a flash can reset settings), then the session
+                    # snapshot (a flash can reset settings), then the session
+                    session = self._store_cfg.begin_flash(inherit=inherit)
                     if local is None and wanted is not None:
                         assert catalog is not None
                         pin = self._pin(wanted, hw, catalog)  # with the hardware id just read
@@ -808,6 +887,7 @@ class PvvxUpdateEntity(UpdateEntity):
                     record["link"] = describe_link(self.hass, client, self._address)
                     record["beta"] = bool(local is None and target.is_beta)
                     expected = target.version if local is None else None
+                    exact = expected is not None and expected < ver
                     flash_version = target.version if local is None else version_of_filename(filename or "")
                     if flash_version is not None and flash_version not in VERIFIED_VERSIONS:
                         _LOGGER.info(
@@ -822,7 +902,7 @@ class PvvxUpdateEntity(UpdateEntity):
                         f"V{fmt_version(target.version)}" if local is None else filename,
                         record["link"],
                     )
-                    session.expected = expected
+                    session.expected, session.exact = expected, exact
                     session.write_marker()  # a restart during or after the transfer resumes the check
                     stats = await flash(
                         client,
@@ -912,30 +992,53 @@ class PvvxUpdateEntity(UpdateEntity):
         version then clears the failure issue; if the version cannot be read at all a repair issue says the flash may not
         have been applied."""
         session = session or self._store_cfg.open_session(expected, unverified)
+        if self._store_cfg.session is not session:
+            return  # a newer flash replaced this session: its marker, key and snapshot are not ours any more
         self._set_verifying(True)
+        settled = False
         try:
-            await self._async_verify_loop(expected, unverified)
+            settled = await self._async_verify_loop(session, expected, unverified)
         finally:
-            session.clear_carry()  # the carried key (if any) never outlives the check
-            self._store_cfg.end_session(session)
-            self._set_verifying(False)  # success, unconfirmed, failure, cancel: never stays in progress
-        # only a finished check (success or the last failed try) clears the marker; a cancel (unload, restart) leaves it
-        session.clear_marker()
+            current = self._store_cfg.session is session
+            if current:
+                if session.state != "unconfirmed":
+                    session.clear_carry()  # the carried key (if any) never outlives the check
+                    self._store_cfg.end_session(session)
+                # unconfirmed: the session stays with its key and settings until a read settles it or a new flash takes them
+                self._set_verifying(False)  # success, unconfirmed, failure, cancel: never stays in progress
+        # only a finished check (success, wrong version) clears the marker; a cancel (unload, restart) leaves it for the next
+        # setup, and an unconfirmed end keeps it in the state "unconfirmed" until a read settles it
+        if settled and current:
+            session.clear_marker()
 
-    async def _async_verify_loop(self, expected: int | None, unverified: bool) -> None:
+    async def _async_verify_loop(self, session: FlashSession, expected: int | None, unverified: bool) -> bool:
+        """True: the check is over (clear the marker). False: it ended unconfirmed (the marker stays, state "unconfirmed")."""
+        exact = session.exact
         for attempt in range(POST_FLASH_ATTEMPTS):
             try:
                 await self._async_read_device()
+                if self._store_cfg.session is not session:
+                    return True  # replaced while reading: leave everything to the newer flash
                 self.async_write_ha_state()
+                if (
+                    expected is not None
+                    and self._version is not None
+                    and self._version_differs(self._version, expected, exact)
+                ):
+                    self._wrong_version(self._version, expected)
+                    return True
                 self._store_cfg.flash_unconfirmed_cleared()
                 self._unconfirmed = None
                 if unverified and expected is not None and self._version == expected:
                     self._store_cfg.flash_succeeded()
                 await self._store_cfg.async_after_flash()  # encryption flag back on, differing settings flagged
-                return
+                return True
             except HomeAssistantError as err:
                 if isinstance(err.__cause__, PairingRequiredError) and not isinstance(err.__cause__, SilentLinkError):
-                    return  # logged, reported and (if possible) re-paired by the read: retrying would not help
+                    # logged, reported and (if possible) re-paired by the read: retrying would not help. The outcome stays
+                    # open: a later read settles it
+                    self._keep_unconfirmed(session, expected, exact)
+                    return False
                 _LOGGER.debug(
                     "%s: post-flash version check %s/%s failed: %s", self._name, attempt + 1, POST_FLASH_ATTEMPTS, err
                 )
@@ -945,8 +1048,16 @@ class PvvxUpdateEntity(UpdateEntity):
             self._name,
         )
         self._store_cfg.flash_unconfirmed()
-        if expected is not None:
-            self._unconfirmed = (expected, self._version is not None and expected < self._version)
+        self._keep_unconfirmed(session, expected, exact)
+        return False
+
+    def _keep_unconfirmed(self, session: FlashSession, expected: int | None, exact: bool) -> None:
+        """The check ended without an answer: remember it in memory and in the marker (no secrets), so the next successful
+        read, also after a restart, settles it and runs the after-flash work once."""
+        self._unconfirmed = (expected, exact)
+        self._seen_read = self._store_cfg.read_seq  # the block in memory is not a read made after the flash
+        session.state = "unconfirmed"
+        session.write_marker()
 
     @callback
     def _resume_verify(self) -> None:
@@ -956,6 +1067,12 @@ class PvvxUpdateEntity(UpdateEntity):
         marker = self._entry.data.get(CONF_VERIFY_PENDING)
         if not isinstance(marker, dict):
             return
+        if marker.get("state") == "unconfirmed":
+            # no check runs: the first successful read settles it. No age limit here, a limit would leave the flash
+            # unconfirmed with nobody to tell (the next flash or the settling read replaces the marker)
+            self._unconfirmed = (marker.get("expected"), bool(marker.get("exact")))
+            _LOGGER.info("%s: a flash is still unconfirmed, the next successful read settles it", self._name)
+            return
         age = dt_util.utcnow().timestamp() - float(marker.get("at") or 0)
         if age > VERIFY_PENDING_MAX_AGE:
             _LOGGER.debug("%s: dropping a stale post-flash check marker (%.0f s old)", self._name, age)
@@ -964,6 +1081,12 @@ class PvvxUpdateEntity(UpdateEntity):
             return
         delay = max(POST_FLASH_DELAY - max(age, 0.0), FIRST_READ_STAGGER)
         session = self._store_cfg.open_session(marker.get("expected"), bool(marker.get("unverified")))
+        snap_version = (self._store_cfg.snapshot or {}).get("version")
+        session.exact = (
+            bool(marker["exact"])
+            if "exact" in marker
+            else marker.get("expected") is not None and snap_version is not None and marker["expected"] < snap_version
+        )
         self._verifying = True  # shown as in progress while the resumed check waits and runs
         session.start_quiet(delay)
         _LOGGER.info("%s: resuming the post-flash version check in %.0f s", self._name, delay)
