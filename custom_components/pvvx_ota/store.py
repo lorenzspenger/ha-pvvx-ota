@@ -908,7 +908,8 @@ class ConfigStore:
     ) -> dict[str, Any]:
         """Switch encrypted adverts on/off. The key goes out only in the returned dict: never log it,
         never put it in state or attributes. The BTHome config entry is not touched.
-        keep_key (with enable, no key): only the flag is set, the key already on the sensor stays; ignored when switching off."""
+        keep_key (with enable, no key): only the flag is set, the key already on the sensor stays; ignored when switching off.
+        enable with neither key nor keep_key is refused while encryption is already on (it would replace the working key)."""
         keep_key = keep_key and enable
         if keep_key and key is not None:
             raise validation_error("keep_key_with_key")
@@ -919,6 +920,8 @@ class ConfigStore:
         async with self._session() as client:
             raw = await read_cfg_raw(client)
             hw = parse_cfg(raw)[1]
+            if enable and key is None and not keep_key and cfgmod.get(raw, "adv_crypto"):
+                raise validation_error("key_replace_refused")  # a new key would cut the sensor off from BTHome
             # computing the payload first refuses unverified firmware before anything is written
             payload = cfgmod.apply(raw, {"adv_crypto": int(enable)}, hw, frozenset({"adv_crypto"}))
             bindkey = None

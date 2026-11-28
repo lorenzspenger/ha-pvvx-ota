@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`pvvx_ota.set_encryption` with `enable: true` and neither `key` nor `keep_key` is refused when encryption is already on,** and changes nothing on the sensor; before, it replaced the working key with a new one. Use `keep_key: true` or give a `key`. With encryption off, a new key is still generated and returned.
 - **The pairing package's *pvvx package version* sensor is published by the sensor itself**, so a proxy with its own `esphome: on_boot` reports it too.
 
 ## 0.27.0-beta.1

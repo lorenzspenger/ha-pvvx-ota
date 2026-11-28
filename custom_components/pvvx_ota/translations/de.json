@@ -99,11 +99,11 @@
         },
         "key": {
           "name": "Schlüssel",
-          "description": "Optional 32 Hex-Zeichen (16 Byte). Wird erzeugt, wenn leer."
+          "description": "Optional 32 Hex-Zeichen (16 Byte). Wird erzeugt, wenn leer und die Verschlüsselung aus ist; ist sie schon an, wird ein leerer Schlüssel abgelehnt (Schlüssel behalten nutzen oder den Schlüssel angeben)."
         },
         "keep_key": {
           "name": "Schlüssel behalten",
-          "description": "Nur mit Aktivieren und ohne Schlüssel: schaltet nur das Flag ein und lässt den Schlüssel, den der Sensor noch gespeichert hat, unverändert (z. B. nach einem Flash, wenn du ihn nicht kennst). Der BTHome-Eintrag behält seinen Schlüssel. Beim Ausschalten ohne Wirkung."
+          "description": "Nur mit Aktivieren und ohne Schlüssel: schaltet nur das Flag ein und lässt den Schlüssel, den der Sensor noch gespeichert hat, unverändert (z. B. nach einem Flash, wenn du ihn nicht kennst). Der BTHome-Eintrag behält seinen Schlüssel. Nötig, um den Schlüssel zu behalten, wenn die Verschlüsselung schon an ist. Beim Ausschalten ohne Wirkung."
         }
       }
     },
@@ -215,6 +215,9 @@
     },
     "keep_key_with_key": {
       "message": "Schlüssel behalten und ein Schlüssel schließen sich aus: lass das Schlüsselfeld leer, wenn der Sensor seinen Schlüssel behalten soll."
+    },
+    "key_replace_refused": {
+      "message": "Die Verschlüsselung ist schon an; ein neuer Schlüssel würde den im BTHome-Eintrag ersetzen und den Sensor abkoppeln. Setze keep_key: true, um den Schlüssel zu behalten, den BTHome schon hat, oder gib einen Schlüssel an."
     },
     "keep_key_after_key_replaced": {
       "message": "Das Update hat den Verschlüsselungsschlüssel des Sensors ersetzt, der Schlüssel auf dem Sensor ist also nicht der im BTHome-Eintrag. Gib den alten Schlüssel im Feld key an oder lass es leer, um einen neuen zu erzeugen."
