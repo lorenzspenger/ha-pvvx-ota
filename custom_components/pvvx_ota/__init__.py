@@ -118,5 +118,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: PvvxConfigEntry) -> boo
     """Unload."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        entry.runtime_data.async_close()
         get_shared(hass).links.pop(entry.data.get(CONF_ADDRESS, ""), None)  # the last proxy it was reached through
     return unloaded

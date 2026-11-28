@@ -6,6 +6,9 @@
 - **The *pairing package out of date* repair issue clears by itself** when the proxy reports the current version, not only at the next pairing.
 - **The *could not be paired with its PIN* repair issue is removed** when the sensor is added without a PIN and when its entry is deleted.
 - **Docs: `pvvx_clear_pin` says to delete an existing entry first and where to read its result.**
+- **A tick-step write of the clock drift calibration whose read-back fails is treated as a possible change:** the clock is set again as the new baseline, instead of the old offset being applied twice.
+- **Changes still waiting in a batch when a sensor is unloaded or removed are dropped** instead of being written to a removed entry or leaving a repair issue behind.
+- **A device-registry change (a BTHome device added or removed) no longer reloads a sensor while it is being flashed or its post-flash check is pending;** the reload follows when both have ended.
 - **After a flash the update entity stays "in progress" until the version check has finished,** and *Install* is refused meanwhile. This also applies to a check resumed after a Home Assistant restart.
 - **A flash started by a service call is refused while the version check after the previous flash is pending or running.** A retry after "flash not confirmed" no longer loses the carried encryption key, the calibration or the saved settings. A flash over a result that stayed unconfirmed is allowed and keeps the settings saved before the first flash (and the carried key until Home Assistant restarts). A flash waits, shown as in progress, while the sensor is still rebooting.
 - **After a flash the version check compares the version with the one flashed.** If the sensor reports another one, the *firmware update failed* issue names it and the encryption and settings work after the flash is skipped.

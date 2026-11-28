@@ -337,7 +337,11 @@ class PvvxUpdateEntity(UpdateEntity):
         device = find_bthome_device(self.hass, self._address, self._entry.entry_id)
         if (device.id if device else None) != self._linked_id:
             _LOGGER.debug("Device registry changed for %s, reloading to re-link", self._address)
-            self.hass.config_entries.async_schedule_reload(self._entry.entry_id)
+            self._store_cfg.async_reload_when_idle(self._link_changed)
+
+    def _link_changed(self) -> bool:
+        device = find_bthome_device(self.hass, self._address, self._entry.entry_id)
+        return (device.id if device else None) != self._linked_id
 
     # -- state ---------------------------------------------------------
     @property

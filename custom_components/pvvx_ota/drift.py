@@ -72,10 +72,18 @@ class ClockDrift:
             info["result"] = "no change"  # at the end of the range, or too small to be one tick
             return False
         info["new_step"] = new
-        await send_command(client, clockmod.build_step_write(new), clockmod.CMD_TADJUST, TIMEOUT)
-        stored = clockmod.parse_step(
-            await send_command(client, clockmod.build_step_read(), clockmod.CMD_TADJUST, TIMEOUT)
-        )
+        try:
+            await send_command(client, clockmod.build_step_write(new), clockmod.CMD_TADJUST, TIMEOUT)
+            stored = clockmod.parse_step(
+                await send_command(client, clockmod.build_step_read(), clockmod.CMD_TADJUST, TIMEOUT)
+            )
+        except (OtaError, clockmod.ClockError) as err:
+            # the write was sent (or may have been): the step may have changed, so the old baseline is void
+            info["result"] = f"write not confirmed: {err}"
+            _LOGGER.debug(
+                "%s: tick step write %s -> %s not confirmed (%s); the clock is set again", name, old, new, err
+            )
+            return True
         if stored != new:
             info["result"] = "read-back mismatch"
             _LOGGER.warning("%s: the sensor reports tick step %s after writing %s; not retried", name, stored, new)
