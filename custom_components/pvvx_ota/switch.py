@@ -14,7 +14,7 @@ from .shared import PvvxConfigEntry
 
 # key -> enabled by default. The PHY switches are opt-in: coded-PHY/BT5 adverts may not reach ESP32 proxies,
 # the sensor can vanish from HA until it is power cycled (long range resets on power-off).
-PARALLEL_UPDATES = 1  # one Bluetooth operation at a time, like the shared lock
+PARALLEL_UPDATES = 0  # not limited here: the shared lock serialises the Bluetooth work, and calls must reach the store together to share one batch
 
 
 SWITCHES = {

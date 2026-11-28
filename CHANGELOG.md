@@ -5,6 +5,7 @@
 - **After a flash the update entity stays "in progress" until the version check has finished,** and *Install* is refused meanwhile. This also applies to a check resumed after a Home Assistant restart.
 - **The clock sync sets the sensor to the time at the moment of the write,** not the time of the read.
 - **The clock drift calibration measures the time since the last set in UTC,** so a daylight saving change or a changed time zone no longer counts as drift.
+- **Several settings of one sensor changed by one scene or service call now share one connection,** also when they are of the same kind (for example two switches), instead of one connection each.
 - **The pairing package's *pvvx package version* sensor is published by the sensor itself**, so a proxy with its own `esphome: on_boot` reports it too.
 
 ## 0.27.0-beta.1
