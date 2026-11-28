@@ -240,6 +240,15 @@
     "key_not_accepted": {
       "message": "{name}: the sensor did not accept the key. This board may not support encrypted advertisements."
     },
+    "key_write_failed": {
+      "message": "{name}: the sensor did not confirm the new key, and a read-back shows it still has the old one. Nothing changed; try again."
+    },
+    "key_write_unknown": {
+      "message": "{name}: the sensor did not confirm the new key and the read-back failed, so the key it holds is not known. Run set_encryption again with an explicit key (your BTHome key) to get a known state."
+    },
+    "key_write_other": {
+      "message": "{name}: the sensor did not confirm the new key, and a read-back shows a key that is neither the old nor the new one. Run set_encryption again with an explicit key (your BTHome key) to get a known state."
+    },
     "bad_pin": {
       "message": "The PIN must be 0 (turns it off) or up to 6 digits."
     },
@@ -298,6 +307,10 @@
       "title": "{name}: a PIN was set",
       "description": "A PIN was set on this sensor, so it only answers over an encrypted link and Home Assistant can no longer read it. Open the entry's three-dot menu, choose Reconfigure and enter the PIN: it is stored and the sensor is paired through an ESPHome proxy that offers the pairing action (pairing package, see docs/pin-sensors.md). Or remove the PIN in TelinkMiFlasher. It clears by itself once the sensor can be read without a PIN."
     },
+    "pin_erased_after_flash": {
+      "title": "{name}: the PIN was erased by the flash",
+      "description": "The flash crossed firmware 5.7/5.8, which erases the sensor's EEPROM, and with it the PIN and the pairing table. The sensor is now not protected by a PIN. Set the PIN again with the pvvx_ota.set_pin action (Developer tools > Actions); the entry is paired again through its proxy by itself. The integration never sets a PIN itself. It clears when set_pin has run."
+    },
     "pin_pairing_failed": {
       "title": "{name}: could not be paired with its PIN",
       "description": "The proxy paired with the PIN, but the sensor ({address}) still refuses the connection, so it was not added. This is a problem on the sensor, usually an old pairing entry or old firmware. Fix it once with TelinkMiFlasher ({flasher_url}) near the sensor: 1) connect and update the firmware to the latest version, 2) set the PIN to 0 and save, then set your PIN again (this clears the sensor's pairing memory), 3) add the sensor here again. This notice disappears when the sensor has been added."
@@ -321,11 +334,11 @@
     },
     "encryption_key_replaced": {
       "title": "{name}: the flash replaced the encryption key",
-      "description": "The firmware update erased what the sensor had stored (firmware 5.8 changed the storage format), including its encryption key, and the key could not be carried over. Encryption is switched off and the sensor now has a new random key. To keep Home Assistant's BTHome entry working, run the pvvx_ota.set_encryption action with enable and your old key in the key field (Developer tools > Actions). Without a key the action generates a new one that you then enter in the BTHome entry. It clears when set_encryption has switched encryption on."
+      "description": "The firmware update erased what the sensor had stored (firmware 5.8 changed the storage format), including its encryption key, and the key could not be carried over. Encryption is switched off and the sensor now has a new random key. To keep Home Assistant's BTHome entry working, run the pvvx_ota.set_encryption action with enable and your old key in the key field (Developer tools > Actions). Without a key the action generates a new one that you then enter in the BTHome entry (BTHome opens its own dialog asking for the key when it no longer matches). It clears when set_encryption has switched encryption on."
     },
     "encryption_restore_failed": {
       "title": "{name}: encryption was not switched back on",
-      "description": "The flash or a restore after a reset cleared the sensor's BTHome encryption flag and it could not be switched on again automatically (the sensor may no longer hold the key). Until then Home Assistant's BTHome entry, which has the key, cannot read the sensor. Use the pvvx_ota.set_encryption action with your existing key (Developer tools > Actions) to switch it on again. It clears by itself once a read shows encryption on."
+      "description": "The flash or a restore after a reset cleared the sensor's BTHome encryption flag and it could not be switched on again automatically (the sensor may no longer hold the key). Until then Home Assistant's BTHome entry, which has the key, cannot read the sensor. Use the pvvx_ota.set_encryption action (Developer tools > Actions): with your existing key in the key field, or with keep_key set to true if the sensor still holds the key BTHome has (no key needed). If BTHome asks for the key again, enter it in the dialog BTHome opens. It clears by itself once a read shows encryption on."
     },
     "settings_differ_after_flash": {
       "title": "{name}: settings differ from before the flash",

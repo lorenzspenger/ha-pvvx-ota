@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The encryption key carried over a flash across firmware 5.7/5.8 is written back up to three times** (10 s and 30 s apart) instead of once, and is kept until the write is confirmed. If the sensor took the key and only the encryption flag could not be switched on, the *encryption was not switched back on* repair is raised (not *the flash replaced the encryption key*), so the flag-only fix stays available.
+- **A key write that gets no reply is read back,** after the carried-key write-back and in `pvvx_ota.set_encryption`. If the sensor holds the intended key the call succeeds (a generated key is returned as usual); otherwise the error says whether nothing changed, another key is on the sensor, or the key is unknown. Keys are never logged or put in an error.
+- **A flash across firmware 5.7/5.8 on a PIN-bonded sensor raises the repair issue *the flash erased the PIN*,** which asks you to set the PIN again with `pvvx_ota.set_pin` and clears once that has run. The integration still never sets a PIN itself.
+- **The *encryption was not switched back on* and *the flash replaced the encryption key* repairs name `keep_key` and BTHome's own *enter the key* dialog** (English and German). The docs say that the `note` of the `set_encryption` response is English only.
 - **The saved settings are compared once, right after a flash or a reset to defaults, and then dropped.** If they match, or once you have restored them or chosen *Ignore* on the repair, the restore button stays unavailable and the *settings differ from before the flash* and *settings were reset to defaults* repairs do not come back until the next flash or reset. Settings you change on purpose later, also with `set_encryption` or another tool, are no longer offered for undoing.
 - **After a Home Assistant restart the restore button is no longer available for a sensor whose saved settings were already dropped,** without waiting for a read.
 - **The restore button is called *Restore settings from before the last flash or reset*** (German: *Einstellungen von vor dem letzten Flash oder Reset wiederherstellen*). The two repair texts mention *Ignore*.

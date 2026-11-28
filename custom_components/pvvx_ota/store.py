@@ -41,6 +41,7 @@ from .const import (
     CONF_VERSION,
     DOMAIN,
     FIRST_READ_RETRY,
+    KEY_WRITEBACK_RETRY,
 )
 from .device import SilentLinkError, async_connected
 from .errors import ha_error, ota_error, validation_error
@@ -69,6 +70,30 @@ async def require_stored_key(client: BleakClientWithServiceCache) -> bytes:
     if len(reply) < 17 or set(reply[1:17]) <= {0, 0xFF}:
         raise ha_error("encryption_key_gone")
     return bytes(reply[1:17])
+
+
+async def write_key_checked(
+    client: BleakClientWithServiceCache, key: bytes, name: str, old: bytes | None = None
+) -> None:
+    """Write ``key`` with command 0x18 and make sure the sensor holds it afterwards. Never logs or raises the key.
+
+    A reply with another key is "not accepted". When the reply is lost, the key is read back (0x18 alone, read-only) in the same
+    connection: the intended key counts as written, the key from before (``old``, when known) as "nothing changed, try again",
+    anything else or no answer as a key nobody knows."""
+    try:
+        reply = await send_command(client, b"\x18" + key, 0x18, log=False)
+    except OtaError:
+        try:
+            held = bytes((await send_command(client, b"\x18", 0x18, log=False))[1:17])
+        except OtaError as err:
+            raise ha_error("key_write_unknown", name=name) from err
+        if held == key:
+            return
+        raise ha_error(
+            "key_write_failed" if old is not None and held == old else "key_write_other", name=name
+        ) from None
+    if bytes(reply[1:17]) != key:
+        raise ha_error("key_not_accepted", name=name)
 
 
 class ConfigStore:
@@ -808,6 +833,14 @@ class ConfigStore:
         """Called once the post-flash version check succeeded: bring BTHome encryption back, flag differing settings."""
         snap = self.snapshot
         raw = self.raw
+        if (
+            snap
+            and self.entry.data.get(CONF_PIN_BONDED)
+            and cfgmod.crosses_eep_boundary(snap.get("version"), cfgmod.version_of(raw or b""))
+        ):
+            # the 5.7/5.8 EEPROM rewrite erased the PIN: only the user may set it again (PINs never pass through tools)
+            _LOGGER.warning("%s: the flash erased the sensor's PIN; set it again with pvvx_ota.set_pin", self.name)
+            self._issue("pin_erased_after_flash")
         if raw is not None and len(raw) >= cfgmod.MIN_LEN and not cfgmod.is_verified(raw):
             # a layout nobody compared: no key, flag or setting is touched or checked (the block's bytes are unknown)
             version = fmt_version(cfgmod.version_of(raw)) or "?"
@@ -838,14 +871,19 @@ class ConfigStore:
         changes = {k: v for k, v in self._restorable(snap).items() if self.value(k) != v}
         calib = self.session.take_carry_calib() if self.session is not None else None
         if snap.get("crypto") and cfgmod.get(self.raw or b"", "adv_crypto") == 0:
-            key = self.session.take_carry_key() if self.session is not None else None
-            if (
-                key is not None
-                and self.entry.options.get(CONF_AUTO_RESTORE_ENCRYPTION, True)
-                and await self._write_back_key(key, clock=not changes and calib is None)
-            ):
+            key = self.session.carry_key if self.session is not None else None  # kept until the write-back is confirmed
+            result = "failed"
+            if key is not None and self.entry.options.get(CONF_AUTO_RESTORE_ENCRYPTION, True):
+                result = await self._write_back_key_retried(key, clock=not changes and calib is None)
+            if result == "done":
                 self._clear_issue("encryption_key_replaced")
                 _LOGGER.info("%s: BTHome encryption and its key carried over the firmware flash", self.name)
+            elif result == "flag_failed":
+                # the sensor holds the right key, only the flag is off: the flag-only restore is still possible
+                _LOGGER.warning(
+                    "%s: the encryption key was carried over but encryption could not be switched on", self.name
+                )
+                self._issue("encryption_restore_failed")
             else:
                 _LOGGER.warning("%s: the flash replaced the encryption key and it was not carried over", self.name)
                 self._issue("encryption_key_replaced")
@@ -865,14 +903,28 @@ class ConfigStore:
             self._clear_issue("reset_defaults")
         self._update_settings_issue()
 
-    async def _write_back_key(self, key: bytes, clock: bool = False) -> bool:
-        """Write the carried key to the sensor, check its echo, switch encryption on and check that. Never raises, never logs the key."""
+    async def _write_back_key_retried(self, key: bytes, clock: bool = False) -> str:
+        """Up to ``1 + len(KEY_WRITEBACK_RETRY)`` attempts, with a wait before each retry. Returns "done", "flag_failed" (the sensor
+        accepted the key, only the flag is off) or "failed" (the key was never confirmed). The key stays in the session meanwhile."""
+        accepted = False
+        for attempt in range(len(KEY_WRITEBACK_RETRY) + 1):
+            if attempt:
+                await asyncio.sleep(KEY_WRITEBACK_RETRY[attempt - 1])
+            result = await self._write_back_key(key, clock=clock)
+            if result == "done":
+                return result
+            accepted = accepted or result == "flag_failed"
+        return "flag_failed" if accepted else "failed"
+
+    async def _write_back_key(self, key: bytes, clock: bool = False) -> str:
+        """One attempt: write the carried key to the sensor, check it, switch encryption on and check that. Returns "done",
+        "flag_failed" (the key is on the sensor) or "failed". Never raises, never logs the key."""
+        accepted = False
         try:
             async with self._session() as client:
                 raw = await read_cfg_raw(client)
-                reply = await send_command(client, b"\x18" + key, 0x18, log=False)
-                if bytes(reply[1:17]) != key:
-                    raise ha_error("key_not_accepted", name=self.name)
+                await write_key_checked(client, key, self.name)
+                accepted = True
                 if cfgmod.get(raw, "adv_crypto"):
                     echoed = raw
                 else:
@@ -884,10 +936,10 @@ class ConfigStore:
                 raise ha_error("encryption_not_switched_on", name=self.name)
         except (HomeAssistantError, OtaError, cfgmod.ConfigError) as err:
             _LOGGER.warning("%s: could not write the encryption key back: %s", self.name, err)
-            return False
+            return "flag_failed" if accepted else "failed"
         self.set_raw(echoed)
         self._clear_issue("encryption_restore_failed")
-        return True
+        return "done"
 
     def _update_settings_issue(self) -> None:
         """Other settings are never re-applied automatically: a repair issue points at the Restore button.
@@ -1100,9 +1152,7 @@ class ConfigStore:
                 bindkey = bytes.fromhex(key) if key else secrets.token_bytes(16)
                 current = await send_command(client, b"\x18", 0x18, log=False)  # read-only: the key now on the sensor
                 changed = changed or current[1:17] != bindkey
-                reply = await send_command(client, b"\x18" + bindkey, 0x18, log=False)
-                if reply[1:17] != bindkey:
-                    raise ha_error("key_not_accepted", name=self.name)
+                await write_key_checked(client, bindkey, self.name, old=bytes(current[1:17]))
             echoed = await write_cfg(client, payload) if payload != raw[2:] else raw
         if cfgmod.get(echoed, "adv_crypto") != int(enable):
             raise ha_error("encryption_not_switched_on" if enable else "encryption_not_switched_off", name=self.name)
@@ -1143,6 +1193,7 @@ class ConfigStore:
             reply = await send_command(client, b"\x70" + pin.to_bytes(4, "little"), 0x70, log=False)
         if len(reply) < 2 or reply[1] == 3:
             raise ha_error("pin_not_stored", name=self.name)
+        self._clear_issue("pin_erased_after_flash")
         result: dict[str, Any] = {"pin_set": bool(pin)}
         if not self.entry.data.get(CONF_PIN_BONDED):
             if pin:

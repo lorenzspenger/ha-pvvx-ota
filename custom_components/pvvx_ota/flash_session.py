@@ -63,10 +63,6 @@ class FlashSession:
     def set_carry_key(self, key: bytes) -> None:
         self._carry_key = key
 
-    def take_carry_key(self) -> bytes | None:
-        key, self._carry_key = self._carry_key, None
-        return key
-
     @property
     def carry_calib(self) -> Coef | None:
         return self._carry_calib

@@ -240,6 +240,15 @@
     "key_not_accepted": {
       "message": "{name}: Der Sensor hat den Schlüssel nicht angenommen. Dieses Board unterstützt vielleicht keine verschlüsselten Advertisements."
     },
+    "key_write_failed": {
+      "message": "{name}: Der Sensor hat den neuen Schlüssel nicht bestätigt, und das Zurücklesen zeigt, dass er noch den alten hat. Nichts hat sich geändert; versuche es erneut."
+    },
+    "key_write_unknown": {
+      "message": "{name}: Der Sensor hat den neuen Schlüssel nicht bestätigt und das Zurücklesen ist fehlgeschlagen, der Schlüssel auf dem Sensor ist also unbekannt. Führe set_encryption noch einmal mit einem ausdrücklichen Schlüssel aus (dein BTHome-Schlüssel), damit der Zustand bekannt ist."
+    },
+    "key_write_other": {
+      "message": "{name}: Der Sensor hat den neuen Schlüssel nicht bestätigt, und das Zurücklesen zeigt einen Schlüssel, der weder der alte noch der neue ist. Führe set_encryption noch einmal mit einem ausdrücklichen Schlüssel aus (dein BTHome-Schlüssel), damit der Zustand bekannt ist."
+    },
     "bad_pin": {
       "message": "Die PIN muss 0 (schaltet sie aus) oder höchstens 6 Ziffern sein."
     },
@@ -298,6 +307,10 @@
       "title": "{name}: PIN wurde gesetzt",
       "description": "Auf diesem Sensor wurde eine PIN gesetzt, er antwortet nur noch über eine verschlüsselte Verbindung und Home Assistant kann ihn nicht mehr lesen. Öffne das Drei-Punkte-Menü des Eintrags, wähle Neu konfigurieren und gib die PIN ein: Sie wird gespeichert und der Sensor wird über einen ESPHome-Proxy gekoppelt, der die Koppel-Aktion anbietet (Koppel-Paket, siehe docs/pin-sensors.md). Oder entferne die PIN mit TelinkMiFlasher. Die Meldung verschwindet von selbst, sobald sich der Sensor ohne PIN lesen lässt."
     },
+    "pin_erased_after_flash": {
+      "title": "{name}: Der Flash hat die PIN gelöscht",
+      "description": "Der Flash hat die Firmware-Grenze 5.7/5.8 überschritten, dabei wird das EEPROM des Sensors gelöscht, und mit ihm die PIN und die Koppeltabelle. Der Sensor ist jetzt nicht mehr durch eine PIN geschützt. Setze die PIN mit der Aktion pvvx_ota.set_pin neu (Entwicklerwerkzeuge > Aktionen); der Eintrag wird über seinen Proxy von selbst wieder gekoppelt. Die Integration setzt nie selbst eine PIN. Die Meldung verschwindet, sobald set_pin ausgeführt wurde."
+    },
     "pin_pairing_failed": {
       "title": "{name}: konnte nicht mit seiner PIN gekoppelt werden",
       "description": "Der Proxy hat mit der PIN gekoppelt, aber der Sensor ({address}) verweigert die Verbindung weiterhin und wurde daher nicht hinzugefügt. Das Problem liegt am Sensor, meist ein alter Kopplungseintrag oder alte Firmware. Einmalig mit TelinkMiFlasher ({flasher_url}) in der Nähe des Sensors beheben: 1) verbinden und die Firmware auf die neueste Version aktualisieren, 2) die PIN auf 0 setzen und speichern, dann die PIN wieder setzen (das leert den Kopplungsspeicher des Sensors), 3) den Sensor hier erneut hinzufügen. Dieser Hinweis verschwindet, sobald der Sensor hinzugefügt wurde."
@@ -321,11 +334,11 @@
     },
     "encryption_key_replaced": {
       "title": "{name}: Das Update hat den Verschlüsselungsschlüssel ersetzt",
-      "description": "Das Firmware-Update hat alles gelöscht, was der Sensor gespeichert hatte (Firmware 5.8 hat das Speicherformat geändert), auch den Verschlüsselungsschlüssel, und der Schlüssel konnte nicht übernommen werden. Die Verschlüsselung ist aus und der Sensor hat einen neuen zufälligen Schlüssel. Damit der BTHome-Eintrag weiter funktioniert, führe die Aktion pvvx_ota.set_encryption mit Aktivieren und deinem alten Schlüssel im Feld key aus (Entwicklerwerkzeuge > Aktionen). Ohne Schlüssel erzeugt die Aktion einen neuen, den du dann im BTHome-Eintrag eingibst. Der Hinweis verschwindet, sobald set_encryption die Verschlüsselung eingeschaltet hat."
+      "description": "Das Firmware-Update hat alles gelöscht, was der Sensor gespeichert hatte (Firmware 5.8 hat das Speicherformat geändert), auch den Verschlüsselungsschlüssel, und der Schlüssel konnte nicht übernommen werden. Die Verschlüsselung ist aus und der Sensor hat einen neuen zufälligen Schlüssel. Damit der BTHome-Eintrag weiter funktioniert, führe die Aktion pvvx_ota.set_encryption mit Aktivieren und deinem alten Schlüssel im Feld key aus (Entwicklerwerkzeuge > Aktionen). Ohne Schlüssel erzeugt die Aktion einen neuen, den du dann im BTHome-Eintrag eingibst (BTHome öffnet dafür einen eigenen Dialog, der nach dem Schlüssel fragt, wenn er nicht mehr passt). Der Hinweis verschwindet, sobald set_encryption die Verschlüsselung eingeschaltet hat."
     },
     "encryption_restore_failed": {
       "title": "{name}: Verschlüsselung wurde nicht wieder eingeschaltet",
-      "description": "Der Flash oder eine Wiederherstellung nach einem Reset hat das BTHome-Verschlüsselungs-Flag des Sensors gelöscht, und es ließ sich nicht automatisch wieder einschalten (vielleicht hat der Sensor den Schlüssel nicht mehr). Solange kann der BTHome-Eintrag von Home Assistant, der den Schlüssel kennt, den Sensor nicht lesen. Schalte sie mit der Aktion pvvx_ota.set_encryption und deinem bisherigen Schlüssel wieder ein (Entwicklerwerkzeuge > Aktionen). Die Meldung verschwindet von selbst, sobald ein Lesen die Verschlüsselung als eingeschaltet zeigt."
+      "description": "Der Flash oder eine Wiederherstellung nach einem Reset hat das BTHome-Verschlüsselungs-Flag des Sensors gelöscht, und es ließ sich nicht automatisch wieder einschalten (vielleicht hat der Sensor den Schlüssel nicht mehr). Solange kann der BTHome-Eintrag von Home Assistant, der den Schlüssel kennt, den Sensor nicht lesen. Nutze die Aktion pvvx_ota.set_encryption (Entwicklerwerkzeuge > Aktionen): mit deinem bisherigen Schlüssel im Feld key, oder mit keep_key auf true, wenn der Sensor noch den Schlüssel hat, den BTHome kennt (dann ist kein Schlüssel nötig). Fragt BTHome erneut nach dem Schlüssel, gib ihn in dem Dialog ein, den BTHome öffnet. Die Meldung verschwindet von selbst, sobald ein Lesen die Verschlüsselung als eingeschaltet zeigt."
     },
     "settings_differ_after_flash": {
       "title": "{name}: Einstellungen weichen von vor dem Flash ab",

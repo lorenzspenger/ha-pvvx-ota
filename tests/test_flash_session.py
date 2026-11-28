@@ -214,4 +214,6 @@ def test_the_session_never_shows_its_key():
     session.expected, session.unverified, session.end_marker_sent = 0x59, False, False
     session._carry_key = b"\x01" * 16
     assert "01" not in repr(session) and "carry" not in repr(session)
-    assert session.take_carry_key() == b"\x01" * 16 and session.carry_key is None
+    assert session.carry_key == b"\x01" * 16
+    session.clear_carry()
+    assert session.carry_key is None
