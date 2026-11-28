@@ -21,6 +21,7 @@ DEFAULT_POLL_INTERVAL = "3d"
 POST_FLASH_QUIET = 30  # seconds after a flash in which no other connection to the sensor is opened (it is rebooting)
 POST_FLASH_DELAY = 30  # seconds the sensor gets to boot (a pvvx sensor takes a few seconds) before the first version check connects to it
 POST_FLASH_RETRY = 30  # seconds between the attempts of that version check
+KEY_WRITEBACK_RETRY = (10.0, 30.0)  # waits before the 2nd and 3rd attempt to write the carried key back (3 attempts)
 CONF_VERIFY_PENDING = (
     "verify_pending"  # entry data while a post-flash version check is outstanding: {expected, unverified, at}
 )

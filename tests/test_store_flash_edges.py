@@ -146,7 +146,8 @@ async def test_a_sensor_that_does_not_report_encryption_on_after_the_write_raise
             entry.runtime_data.set_raw(client.cfg)
         await entity._async_verify_after_flash()
         assert cfg.get(client.cfg, "adv_crypto") == 0
-        assert issue(hass, entry, REPLACED if path == "carry_over" else "encryption_restore_failed")
+        # the key was accepted in the carry-over case: only the flag failed, so the flag-only fix stays open
+        assert issue(hass, entry, "encryption_restore_failed") and issue(hass, entry, REPLACED) is None
         assert "could not write the encryption key back" in caplog.text or "could not switch encryption" in caplog.text
         assert OLD_KEY.hex() not in caplog.text
     finally:
