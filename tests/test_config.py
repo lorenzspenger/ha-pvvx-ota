@@ -704,13 +704,14 @@ async def test_pin_requires_confirm_and_never_leaks(hass: HomeAssistant, enable_
                 DOMAIN, "set_pin", {"entity_id": UPDATE, "pin": 123456, "confirm": False}, blocking=True
             )
         assert client.pin_writes == 0 and len(calls) == 1  # refused before any connection
-        res = await hass.services.async_call(
-            DOMAIN,
-            "set_pin",
-            {"entity_id": UPDATE, "pin": 424242, "confirm": True},
-            blocking=True,
-            return_response=True,
-        )
+        with patch("custom_components.pvvx_ota.store.pairing_proxies", return_value=[object()]):
+            res = await hass.services.async_call(
+                DOMAIN,
+                "set_pin",
+                {"entity_id": UPDATE, "pin": 424242, "confirm": True},
+                blocking=True,
+                return_response=True,
+            )
         assert client.pin == 424242 and res[UPDATE] == {"pin_set": True}
         assert ir.async_get(hass).async_get_issue(DOMAIN, f"pin_set_{entry.entry_id}")
         assert "424242" not in caplog.text and "424242" not in dump_everything(hass)
@@ -736,7 +737,10 @@ async def test_pin_validation_and_failure(hass: HomeAssistant, enable_bluetooth,
                 DOMAIN, "set_pin", {"entity_id": UPDATE, "pin": 1000000, "confirm": True}, blocking=True
             )
         client.pin_fails = True
-        with raises_key("pin_not_stored"):
+        with (
+            patch("custom_components.pvvx_ota.store.pairing_proxies", return_value=[object()]),
+            raises_key("pin_not_stored"),
+        ):
             await hass.services.async_call(
                 DOMAIN, "set_pin", {"entity_id": UPDATE, "pin": 1234, "confirm": True}, blocking=True
             )
@@ -799,7 +803,10 @@ async def test_dangerous_actions_refused_on_unverified_firmware(
     entry, calls, ctx = await setup_cfg_entry(hass, client)
     try:
         client.cfg = bytes([0x55, 0x5A]) + SAMPLE[2:]  # newer firmware than verified
-        with pytest.raises(HomeAssistantError, match="not verified"):
+        with (
+            patch("custom_components.pvvx_ota.store.pairing_proxies", return_value=[object()]),
+            pytest.raises(HomeAssistantError, match="not verified"),
+        ):
             await hass.services.async_call(DOMAIN, service, {"entity_id": UPDATE, **data}, blocking=True)
         assert client.pin_writes == 0 and client.bindkey == bytes(16) and client.cfg_writes == []
     finally:
@@ -1319,9 +1326,10 @@ async def test_diagnostics_content_and_redaction(hass: HomeAssistant, enable_blu
             return_response=True,
         )
         key_from_action = res["update.atc_000001"]["bindkey"]
-        await hass.services.async_call(
-            DOMAIN, "set_pin", {"entity_id": "update.atc_000001", "pin": 135790, "confirm": True}, blocking=True
-        )
+        with patch("custom_components.pvvx_ota.store.pairing_proxies", return_value=[object()]):
+            await hass.services.async_call(
+                DOMAIN, "set_pin", {"entity_id": "update.atc_000001", "pin": 135790, "confirm": True}, blocking=True
+            )
         diag = await async_get_config_entry_diagnostics(hass, entry)
         text = json.dumps(diag)
         assert (

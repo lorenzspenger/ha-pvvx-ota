@@ -1063,7 +1063,10 @@ async def test_set_pin_on_an_unbonded_entry_raises_pin_set_and_clearing_removes_
 ):
     entry, client, ctx = await pin_store(hass, bonded=False)
     try:
-        with patch("custom_components.pvvx_ota.store.async_repair", AsyncMock()) as repair:
+        with (
+            patch("custom_components.pvvx_ota.store.async_repair", AsyncMock()) as repair,
+            patch("custom_components.pvvx_ota.store.pairing_proxies", return_value=[PROXY_OFFER]),
+        ):
             res = await entry.runtime_data.async_set_pin(SECRET_PIN)
         assert res == {"pin_set": True} and CONF_PIN not in entry.data and CONF_PIN_BONDED not in entry.data
         assert issue(hass, entry, "pin_set") is not None
@@ -1072,6 +1075,36 @@ async def test_set_pin_on_an_unbonded_entry_raises_pin_set_and_clearing_removes_
             await entry.runtime_data.async_set_pin(0)
         assert issue(hass, entry, "pin_set") is None
         forget.assert_not_awaited()
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_set_pin_without_a_pairing_proxy_is_refused_and_clearing_is_not(
+    hass: HomeAssistant, enable_bluetooth, caplog
+):
+    caplog.set_level(logging.DEBUG)
+    entry, client, ctx = await pin_store(hass, bonded=False)
+    try:
+        with patch("custom_components.pvvx_ota.store.pairing_proxies", return_value=[]):
+            with raises_key("pin_no_pairing_proxy"):
+                await entry.runtime_data.async_set_pin(SECRET_PIN)
+            assert str(SECRET_PIN) not in caplog.text
+            assert client.pin_writes == 0 and issue(hass, entry, "pin_set") is None
+            res = await entry.runtime_data.async_set_pin(0)  # clearing needs no proxy
+        assert res == {"pin_set": False} and client.pin_writes == 1
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_set_pin_on_a_bonded_entry_needs_no_proxy_that_offers_pairing(hass: HomeAssistant, enable_bluetooth):
+    entry, client, ctx = await pin_store(hass, bonded=True)
+    try:
+        with (
+            patch("custom_components.pvvx_ota.store.pairing_proxies", return_value=[]),
+            patch("custom_components.pvvx_ota.store.async_repair", AsyncMock(return_value=True)),
+        ):
+            res = await entry.runtime_data.async_set_pin(SECRET_PIN)
+        assert res == {"pin_set": True, "paired": True} and client.pin == SECRET_PIN
     finally:
         [c.stop() for c in ctx]
 
