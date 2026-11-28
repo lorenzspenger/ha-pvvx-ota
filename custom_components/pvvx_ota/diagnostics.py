@@ -41,7 +41,9 @@ class _Pseudonyms:
 
     def _compile(self) -> None:
         keys = sorted({*self._names, *self._scanners}, key=len, reverse=True)
-        self._names_re = re.compile("|".join(map(re.escape, keys)) or r"(?!)", re.I)
+        self._names_re = re.compile(
+            rf"(?<!\w)(?:{'|'.join(map(re.escape, keys))})(?!\w)" if keys else r"(?!)", re.I
+        )  # whole words only
 
     def known_proxy(self, source: str, *names: str) -> None:
         """A scanner whose name is known: its node name becomes its "proxy_N"."""

@@ -318,6 +318,13 @@ def test_diagnostics_link_forms():
     assert p.mac("aa-bb-cc-dd-ee-ff") == "XX:XX:XX:DD:EE:FF"
 
 
+def test_diagnostics_names_are_replaced_as_whole_words_only():
+    from custom_components.pvvx_ota.diagnostics import _Pseudonyms
+
+    p = _Pseudonyms({"Bad": "area", "ATC Bad": "sensor"})
+    assert p.known("ATC Bad: bad key, badge, Bad.") == "sensor: area key, badge, area."
+
+
 async def test_flow_without_a_pairing_proxy_treats_a_silent_sensor_after_pair_as_no_bond(
     hass: HomeAssistant, enable_bluetooth
 ):
