@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The saved settings are compared once, right after a flash or a reset to defaults, and then dropped.** If they match, or once you have restored them or chosen *Ignore* on the repair, the restore button stays unavailable and the *settings differ from before the flash* and *settings were reset to defaults* repairs do not come back until the next flash or reset. Settings you change on purpose later, also with `set_encryption` or another tool, are no longer offered for undoing.
+- **After a Home Assistant restart the restore button is no longer available for a sensor whose saved settings were already dropped,** without waiting for a read.
+- **The restore button is called *Restore settings from before the last flash or reset*** (German: *Einstellungen von vor dem letzten Flash oder Reset wiederherstellen*). The two repair texts mention *Ignore*.
+- **Updating keeps things as they are:** saved settings of earlier versions are dropped unless a settings repair for the sensor is open.
 - **PIN pairing gives up on a sensor that is not reached after about 35 s instead of 52 s or more, and the integration now waits long enough for it to end,** so the one retry works and Home Assistant no longer connects while the proxy still holds the link. **Recompile your proxies with the pairing package (now version 3);** until then the *pairing package out of date* repair issue shows.
 - **The *pairing package out of date* repair issue clears by itself** when the proxy reports the current version, not only at the next pairing.
 - **The *could not be paired with its PIN* repair issue is removed** when the sensor is added without a PIN and when its entry is deleted.

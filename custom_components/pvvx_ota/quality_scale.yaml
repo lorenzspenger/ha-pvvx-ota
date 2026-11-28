@@ -126,7 +126,7 @@ rules:
     comment: Set where one fits, namely the update entity (firmware), the Reboot button (restart), the Reflash button (update) and the advertising interval (duration). The other entities have no fitting class, and a temperature class on the offset would convert units of a difference.
   entity-disabled-by-default:
     status: done
-    comment: Only the update entity and the Restore previous settings button are enabled by default; every other entity is rarely needed or risky and starts disabled.
+    comment: Only the update entity and the Restore settings from before the last flash or reset button are enabled by default; every other entity is rarely needed or risky and starts disabled.
   entity-translations:
     status: done
     comment: Entity names come from translation keys in strings.json (English and German); the update entity uses the device name. Not translated: the English text of the warning attribute of settings entities, the release summary and beta notes of the update entity, and the note in the response of set_encryption.

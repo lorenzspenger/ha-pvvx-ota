@@ -293,7 +293,7 @@
         "step": {
           "confirm": {
             "title": "Restore the previous settings",
-            "description": "The configuration of {name} was reset. Advertising type and encryption may differ from before, so check Home Assistant's BTHome entry. Select Submit to write the settings saved before the reset back to the sensor (the encryption flag too if it was on and the sensor still holds its key). This issue clears by itself once a read shows the saved settings again."
+            "description": "The configuration of {name} was reset. Advertising type and encryption may differ from before, so check Home Assistant's BTHome entry. Select Submit to write the settings saved before the reset back to the sensor (the encryption flag too if it was on and the sensor still holds its key). Select Ignore instead to keep the current settings; the saved ones are then dropped. This issue clears by itself once a read shows the saved settings again."
           }
         },
         "error": {
@@ -314,7 +314,7 @@
     },
     "settings_differ_after_flash": {
       "title": "{name}: settings differ from before the flash",
-      "description": "The flash changed some of the sensor's settings. They are not re-applied automatically: press 'Restore previous settings' on the sensor's device page if you want them back. It clears by itself once the settings match again."
+      "description": "The flash changed some of the sensor's settings. They are not re-applied automatically: press 'Restore settings from before the last flash or reset' on the sensor's device page if you want them back, or select Ignore to keep the current settings (the saved ones are then dropped). It clears by itself once the settings match again."
     },
     "flash_failed": {
       "title": "{name}: firmware update failed",
@@ -342,7 +342,7 @@
         "name": "Reflash firmware"
       },
       "restore_config": {
-        "name": "Restore previous settings"
+        "name": "Restore settings from before the last flash or reset"
       },
       "reset_defaults": {
         "name": "Reset settings to defaults"

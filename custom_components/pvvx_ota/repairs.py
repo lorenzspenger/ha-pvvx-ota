@@ -16,7 +16,7 @@ from .store import ConfigStore
 
 
 class RestoreSettingsRepairFlow(RepairsFlow):
-    """Same restore as the "Restore previous settings" button, started from the repair issue."""
+    """Same restore as the "Restore settings from before the last flash or reset" button, started from the repair issue."""
 
     def __init__(self, entry_id: str) -> None:
         self._entry_id = entry_id

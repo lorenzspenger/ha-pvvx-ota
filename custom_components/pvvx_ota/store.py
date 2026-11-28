@@ -108,6 +108,7 @@ class ConfigStore:
         self._reload_wait: asyncio.Task[None] | None = (
             None  # a reload postponed until the flash and its check have ended
         )
+        self._migrate_snapshot()
 
     # -- state ---------------------------------------------------------
     @property
@@ -174,15 +175,72 @@ class ConfigStore:
         return self.entry.data.get(CONF_SNAPSHOT)
 
     @property
+    def settled(self) -> bool:
+        """The snapshot has done its job (or none exists): Restore is never offered and the settings repairs do not come back.
+        A snapshot without the flag (taken before this existed) is settled; ``_migrate_snapshot`` decides at setup."""
+        snap = self.snapshot
+        return snap is None or bool(snap.get("settled", True))
+
+    @property
     def can_restore(self) -> bool:
-        """Settings differ from the snapshot, or the encryption flag that was on is off now."""
-        return self._fields_differ() or self._crypto_lost()
+        """Only while the snapshot is unsettled: the settings differ from it, or the encryption flag that was on is off now."""
+        return not self.settled and (self._fields_differ() or self._crypto_lost())
+
+    def _set_snapshot_flags(self, **flags: bool) -> None:
+        snap = self.snapshot
+        if not snap or all(snap.get(k) == v for k, v in flags.items()):
+            return
+        self.hass.config_entries.async_update_entry(
+            self.entry, data={**self.entry.data, CONF_SNAPSHOT: {**snap, **flags}}
+        )
+
+    def _settle(self) -> None:
+        """The comparison is over (matched, restored, or the user keeps the current settings): the next flash or reset takes a new
+        snapshot. The settings repairs go away and stay away."""
+        if self.snapshot is None or self.settled or not self.entry_alive:
+            return
+        self._set_snapshot_flags(settled=True, compared=True)
+        self._clear_issue("settings_differ_after_flash")
+        self._clear_issue("reset_defaults")
+        _LOGGER.debug("%s: settings snapshot settled", self.name)
+
+    def _migrate_snapshot(self) -> None:
+        """A snapshot from before the flag existed is settled, unless a settings repair of this sensor is open (and not ignored):
+        then the comparison is still outstanding."""
+        snap = self.snapshot
+        if snap is None or "settled" in snap:
+            return
+        registry = ir.async_get(self.hass)
+        pending = False
+        for key in ("reset_defaults", "settings_differ_after_flash"):
+            issue = registry.async_get_issue(DOMAIN, f"{key}_{self.entry.entry_id}")
+            pending = pending or (issue is not None and issue.active and issue.dismissed_version is None)
+        self.hass.config_entries.async_update_entry(
+            self.entry,
+            data={**self.entry.data, CONF_SNAPSHOT: {**snap, "settled": not pending, "compared": pending}},
+        )
+
+    @callback
+    def async_watch_issues(self) -> Callable[[], None]:
+        """Ignoring one of the settings repairs means "keep the current settings": the snapshot is settled."""
+        mine = {f"{key}_{self.entry.entry_id}" for key in ("reset_defaults", "settings_differ_after_flash")}
+
+        @callback
+        def updated(event: Event[Any]) -> None:
+            data = event.data
+            if data.get("domain") != DOMAIN or data.get("issue_id") not in mine or data.get("action") != "update":
+                return
+            issue = ir.async_get(self.hass).async_get_issue(DOMAIN, data["issue_id"])
+            if issue is not None and issue.dismissed_version is not None:
+                self._settle()
+
+        return self.hass.bus.async_listen(ir.EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED, updated)
 
     def _crypto_lost(self) -> bool:
         """The snapshot had encryption on and the (known, verified) block has it off: restore may switch it on again."""
         snap = self.snapshot
         raw = self.raw
-        if not snap or not snap.get("crypto") or raw is None or not cfgmod.is_verified(raw):
+        if not snap or self.settled or not snap.get("crypto") or raw is None or not cfgmod.is_verified(raw):
             return False
         if self._issue_open("encryption_key_replaced"):
             return False  # the key on the sensor is not the one BTHome has: the flag alone must not be switched on
@@ -192,7 +250,7 @@ class ConfigStore:
         """Needs only the stored snapshot. The settings are compared when the block is known; before the first read (no
         settings entity enabled) everything is written back, and the write starts from a fresh read anyway."""
         snap = self.snapshot
-        if not snap or self.flashing:
+        if not snap or self.settled or self.flashing:
             return False
         restorable = self._restorable(snap)
         if self.raw is None:
@@ -274,6 +332,9 @@ class ConfigStore:
             self._clear_issue("encryption_restore_failed")
         if not self._fields_differ():
             self._clear_issue("settings_differ_after_flash")
+        snap = self.snapshot
+        if snap and snap.get("compared") and not self.settled and not self.flashing and not self.can_restore:
+            self._settle()  # the differences the first comparison found are gone again
         if self._matches_snapshot(raw) and not self._crypto_lost():  # encryption off again is still part of the reset
             self._clear_issue("reset_defaults")
 
@@ -294,6 +355,8 @@ class ConfigStore:
             "fields": cfgmod.snapshot(self.raw, self.hw_id),
             # whether BTHome encryption was on (the flag only; a flash clears it, the key stays on the sensor)
             "crypto": cfgmod.get(self.raw, "adv_crypto"),
+            "settled": False,  # until the first comparison after the flash or reset, or the user keeps the current settings
+            "compared": False,
         }
         self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_SNAPSHOT: snap})
         _LOGGER.debug("%s: settings snapshot taken: %s", self.name, snap)
@@ -313,7 +376,11 @@ class ConfigStore:
             None if old is None else (old.carry_key, old.carry_calib, old.carry_active)
         )  # read before end_session clears them
         self.end_session()
-        if not (inherit and self.snapshot):
+        if inherit and self.snapshot:
+            self._set_snapshot_flags(
+                settled=False, compared=False
+            )  # the earlier flash was never compared: still outstanding
+        else:
             self.take_snapshot()
         session = self.session = FlashSession(self)
         if carried is not None and (carried[0] is not None or carried[1] is not None or carried[2]):
@@ -548,7 +615,7 @@ class ConfigStore:
 
     def needs_read(self) -> bool:
         """Whether any settings entity of this entry is enabled. Without one nothing shows the block, so nothing reads it (the
-        update entity has its own version read, "Restore previous settings" works from the stored snapshot)."""
+        update entity has its own version read, "Restore settings from before the last flash or reset" works from the stored snapshot)."""
         ent_reg = er.async_get(self.hass)
         keep = {f"{self.address}_{key}" for key in ("firmware", "restore_config", "refresh_config")}
         return any(
@@ -733,6 +800,8 @@ class ConfigStore:
         if self._matches_snapshot(self.raw):
             self._clear_issue("reset_defaults")  # only when the read-back shows the old settings again
         self._update_settings_issue()
+        if not self.can_restore:
+            self._settle()  # restored, and the read-back shows it
 
     # -- after a flash --------------------------------------------------
     async def async_after_flash(self) -> None:
@@ -821,11 +890,25 @@ class ConfigStore:
         return True
 
     def _update_settings_issue(self) -> None:
-        """Other settings are never re-applied automatically: a repair issue points at the Restore button."""
+        """Other settings are never re-applied automatically: a repair issue points at the Restore button.
+        This is also the first comparison after a flash: matching settles the snapshot, a difference keeps it for Restore."""
         if self._fields_differ():
             self._issue("settings_differ_after_flash")
         else:
             self._clear_issue("settings_differ_after_flash")
+        self._first_comparison()
+
+    def _first_comparison(self) -> None:
+        snap = self.snapshot
+        if not snap or self.settled:
+            return
+        raw = self.raw
+        if raw is None or not cfgmod.is_verified(raw):
+            return
+        if self.can_restore:
+            self._set_snapshot_flags(compared=True)
+        else:
+            self._settle()
 
     async def _restore_encryption(self, snap: dict[str, Any], clock: bool = False) -> None:
         """If encryption was on in the snapshot (before a flash or a reset) and is off now, switch it on again WITHOUT writing a key: the key stays
@@ -1110,6 +1193,7 @@ class ConfigStore:
         snap = self.snapshot
         if not self._matches_snapshot(echoed) or (snap and snap.get("crypto") and not cfgmod.get(echoed, "adv_crypto")):
             self._issue("reset_defaults", fixable=True)  # not when the sensor already was at defaults
+        self._first_comparison()
 
     async def async_reboot(self) -> None:
         """Command 0x72: the sensor reboots when the link drops (pvvx "Set Reboot on disconnect"). Settings are kept.

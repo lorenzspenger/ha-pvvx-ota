@@ -66,6 +66,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PvvxConfigEntry) -> bool
     entry.runtime_data = store
     store.async_watch_bthome()  # an encryption_changed issue left over from before a restart
     entry.async_on_unload(store.async_unwatch_bthome)
+    entry.async_on_unload(store.async_watch_issues())  # ignoring a settings repair keeps the current settings
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _remove_empty_own_devices(hass, entry)
     _schedule_first_read(hass, entry, store)
