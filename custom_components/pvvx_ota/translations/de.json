@@ -326,7 +326,7 @@
     },
     "flash_unconfirmed": {
       "title": "{name}: Flash wurde möglicherweise nicht übernommen",
-      "description": "Die Firmware wurde gesendet, aber die neue Version konnte danach nicht zurückgelesen werden; es ist daher nicht bekannt, ob der Flash übernommen wurde. Die angezeigte installierte Version ist möglicherweise veraltet. Prüfe, ob der Sensor wieder sendet (Batterie kurz entfernen startet ihn neu), und drücke dann die Taste „Konfiguration aktualisieren“ (sie ist standardmäßig deaktiviert: aktiviere sie zuerst auf der Geräteseite des Sensors); die nächste erfolgreiche Lesung klärt es, auch nach einem Neustart von Home Assistant: mit der neuen Version verschwindet das Problem, bei einer anderen Version wird es durch „Firmware-Update fehlgeschlagen“ ersetzt."
+      "description": "Die Firmware wurde gesendet, aber die neue Version konnte danach nicht zurückgelesen werden; es ist daher nicht bekannt, ob der Flash übernommen wurde. Die angezeigte installierte Version ist möglicherweise veraltet. Prüfe, ob der Sensor wieder sendet (Batterie kurz entfernen startet ihn neu), und drücke dann die Taste „Konfiguration aktualisieren“; die nächste erfolgreiche Lesung klärt es, auch nach einem Neustart von Home Assistant: mit der neuen Version verschwindet das Problem, bei einer anderen Version wird es durch „Firmware-Update fehlgeschlagen“ ersetzt."
     },
     "pairing_package_outdated": {
       "title": "{proxy}: Kopplungspaket veraltet",

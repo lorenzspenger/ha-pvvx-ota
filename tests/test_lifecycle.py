@@ -187,12 +187,13 @@ async def test_setup_makes_no_connection_and_reads_in_the_background(
     del AsyncMock
 
 
+# Refresh configuration stays enabled in these two: it must not make the start read the sensor.
 async def test_no_read_when_all_settings_entities_are_disabled(hass: HomeAssistant, enable_bluetooth, fast_batch):
     entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=SAMPLE))
     try:
         reg = er.async_get(hass)
         for e in er.async_entries_for_config_entry(reg, entry.entry_id):
-            if e.unique_id.split("_", 1)[1] not in ("firmware", "restore_config"):
+            if e.unique_id.split("_", 1)[1] not in ("firmware", "restore_config", "refresh_config"):
                 reg.async_update_entity(e.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
         assert await hass.config_entries.async_unload(entry.entry_id)
         calls.clear()
@@ -325,7 +326,7 @@ async def test_restore_works_from_the_snapshot_without_any_read(hass: HomeAssist
         store.take_snapshot()
         reg = er.async_get(hass)
         for e in er.async_entries_for_config_entry(reg, entry.entry_id):
-            if e.unique_id.split("_", 1)[1] not in ("firmware", "restore_config"):
+            if e.unique_id.split("_", 1)[1] not in ("firmware", "restore_config", "refresh_config"):
                 reg.async_update_entity(e.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
         assert await hass.config_entries.async_unload(entry.entry_id)
         assert await hass.config_entries.async_setup(entry.entry_id)
