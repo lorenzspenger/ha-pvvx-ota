@@ -30,6 +30,10 @@ class FlashSession:
         self._store = store
         self.expected = expected  # the version byte the flash should leave on the sensor (None: a local file)
         self.unverified = unverified  # the flash ended without a clear result
+        self.exact = (
+            False  # the flash goes to an older version than the installed one: only exactly that version counts
+        )
+        self.state = "pending"  # "pending": the version check is outstanding; "unconfirmed": it ended without an answer
         # the bindkey read before a flash across the 5.7/5.8 EEPROM rewrite: in memory only, for this flash, never stored
         self._carry_key: bytes | None = None
         # the sensor coefficients read before such a flash (memory only; the flash resets them to the factory values)
@@ -83,7 +87,13 @@ class FlashSession:
         """Persist that a post-flash check is outstanding. Never for an entry that is gone."""
         if not self._store.entry_alive:
             return
-        marker = {"expected": self.expected, "unverified": self.unverified, "at": dt_util.utcnow().timestamp()}
+        marker = {
+            "expected": self.expected,
+            "unverified": self.unverified,
+            "exact": self.exact,
+            "state": self.state,
+            "at": dt_util.utcnow().timestamp(),
+        }
         entry = self._store.entry
         self._store.hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_VERIFY_PENDING: marker})
 

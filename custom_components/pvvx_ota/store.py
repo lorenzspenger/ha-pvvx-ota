@@ -37,6 +37,7 @@ from .const import (
     CONF_PIN,
     CONF_PIN_BONDED,
     CONF_SNAPSHOT,
+    CONF_VERIFY_PENDING,
     CONF_VERSION,
     DOMAIN,
     FIRST_READ_RETRY,
@@ -98,6 +99,9 @@ class ConfigStore:
         self.quiet_until = 0.0  # event-loop time until which nothing else should connect (sensor is rebooting)
         self._unwatch: Callable[[], None] | None = None  # BTHome readings watched while encryption_changed is open
         self.first_read: asyncio.Task[None] | None = None  # the background first read of this setup (tests await it)
+        self.read_seq = (
+            0  # counts the reads that set ``raw`` (a notification without a new read must not settle anything)
+        )
         self.session: FlashSession | None = None  # the flash (or the post-flash check) of this sensor that is under way
 
     # -- state ---------------------------------------------------------
@@ -183,6 +187,7 @@ class ConfigStore:
     def set_raw(self, raw: bytes) -> None:
         """Record a freshly read block (and the version/hardware id it carries)."""
         self.raw = raw
+        self.read_seq += 1  # a fresh read: the update entity settles an unconfirmed flash on it
         if self._unreachable:
             self._unreachable = False
             _LOGGER.info("%s is reachable again", self.name)
@@ -282,8 +287,23 @@ class ConfigStore:
         if current is None or (session is not None and session is not current):
             return
         current.stop_timer()
+        task = current.verify_task
+        if task is not None and not task.done() and task is not asyncio.current_task():
+            task.cancel()  # a check that is still running must not work on, or clear the marker of, a newer flash
         current.clear_carry()
         self.session = None
+
+    def clear_verify_marker(self) -> None:
+        """Drop the persisted post-flash marker, whatever session (if any) wrote it."""
+        entry = self.entry
+        if self.entry_alive and CONF_VERIFY_PENDING in entry.data:
+            data = {k: v for k, v in entry.data.items() if k != CONF_VERIFY_PENDING}
+            self.hass.config_entries.async_update_entry(entry, data=data)
+
+    def forget_pending_key(self) -> None:
+        """The flash did not change the firmware: nobody needs to carry a key any more."""
+        self.clear_carry()
+        self._drop_pending()
 
     def clear_carry(self) -> None:
         if self.session is not None:
