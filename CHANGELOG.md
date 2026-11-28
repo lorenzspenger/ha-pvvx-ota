@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The diagnostics dump also lists the last clock sync, the state of the flash session and the ids of the open repair issues of the sensor.**
+- **Resetting to factory settings keeps the saved settings of a flash that has not been compared or restored yet** instead of replacing them.
 - **The saved settings are compared once, right after a flash or a reset to defaults, and then dropped.** If they match, or once you have restored them or chosen *Ignore* on the repair, the restore button stays unavailable and the *settings differ from before the flash* and *settings were reset to defaults* repairs do not come back until the next flash or reset. Settings you change on purpose later, also with `set_encryption` or another tool, are no longer offered for undoing.
 - **After a Home Assistant restart the restore button is no longer available for a sensor whose saved settings were already dropped,** without waiting for a read.
 - **The restore button is called *Restore settings from before the last flash or reset*** (German: *Einstellungen von vor dem letzten Flash oder Reset wiederherstellen*). The two repair texts mention *Ignore*.

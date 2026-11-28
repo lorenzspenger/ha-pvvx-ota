@@ -58,10 +58,14 @@ def scanner_device(hass: HomeAssistant, address: str, source: str) -> BluetoothS
 
 def entry_for(hass: HomeAssistant, address: str) -> ConfigEntry | None:
     """The config entry of this sensor, None if there is none (e.g. while the config flow still verifies it)."""
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if str(entry.data.get(CONF_ADDRESS, "")).upper() == address.upper():
-            return entry
-    return None
+    return next(
+        (
+            e
+            for e in hass.config_entries.async_entries(DOMAIN)
+            if str(e.data.get(CONF_ADDRESS, "")).upper() == address.upper()
+        ),
+        None,
+    )
 
 
 def expected_path(hass: HomeAssistant, address: str) -> tuple[str, int] | None:
@@ -83,15 +87,15 @@ def expected_path(hass: HomeAssistant, address: str) -> tuple[str, int] | None:
 def bond_for(hass: HomeAssistant, address: str) -> tuple[bool, str | None, int | None]:
     """(pin_bonded, source of the proxy holding the bond, stored PIN) from the entry of this sensor; (False, None, None)
     for any other."""
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if str(entry.data.get(CONF_ADDRESS, "")).upper() == address.upper():
-            pin = entry.data.get(CONF_PIN)
-            return (
-                bool(entry.data.get(CONF_PIN_BONDED)),
-                entry.data.get(CONF_BONDED_SCANNER),
-                pin if isinstance(pin, int) else None,
-            )
-    return False, None, None
+    entry = entry_for(hass, address)
+    if entry is None:
+        return False, None, None
+    pin = entry.data.get(CONF_PIN)
+    return (
+        bool(entry.data.get(CONF_PIN_BONDED)),
+        entry.data.get(CONF_BONDED_SCANNER),
+        pin if isinstance(pin, int) else None,
+    )
 
 
 def connected_source(client: Any) -> str | None:
