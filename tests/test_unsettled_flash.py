@@ -101,7 +101,7 @@ async def test_a_flash_is_refused_while_an_unconfirmed_outcome_waits_for_a_read_
     client = same_side_sensor()
     entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=0x58)
     try:
-        start = await flashed(hass, entry)
+        await flashed(hass, entry)
         entity = entity_of(hass)
         await check_without_answer(entity, entry.runtime_data.session, expected=0x59)
         assert entity._unconfirmed == (0x59, False) and entry.runtime_data.session is None

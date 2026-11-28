@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **After a flash the update entity stays "in progress" until the version check has finished,** and *Install* is refused meanwhile. This also applies to a check resumed after a Home Assistant restart.
+- **A new flash is refused while the check after the previous one is pending or running,** while its result is unconfirmed (read the sensor first: *Refresh configuration* or `homeassistant.update_entity`), and while the sensor is still rebooting. A retry after "flash not confirmed" no longer loses the carried encryption key, the calibration or the saved settings.
+- **After a flash the version check compares the version with the one flashed.** If the sensor reports another one, the *firmware update failed* issue names it and the encryption and settings work after the flash is skipped.
+- **A flash that could not be confirmed is settled by the next successful read of the sensor,** also after a Home Assistant restart (the *Refresh configuration* button, a poll or the setup read): the *Flash may not have been applied* issue clears for the expected version and the encryption flag and the settings check run once; for another version it turns into the *firmware update failed* issue. Before, this stayed open for a reflash of the same version, a release below the latest and a downgrade, and the work after the flash never ran. The *Flash may not have been applied* repair text says so.
 - **The clock sync sets the sensor to the time at the moment of the write,** not the time of the read.
 - **The clock drift calibration measures the time since the last set in UTC,** so a daylight saving change or a changed time zone no longer counts as drift.
 - **Several settings of one sensor changed by one scene or service call now share one connection,** also when they are of the same kind (for example two switches), instead of one connection each.
