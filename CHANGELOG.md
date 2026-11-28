@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The clock sync sets the sensor to the time at the moment of the write,** not the time of the read, so a drift correction (a few extra Bluetooth operations) no longer leaves the new clock seconds behind and counted as drift at the next measurement.
 - **The pairing package's *pvvx package version* sensor is published by the sensor itself**, so a proxy with its own `esphome: on_boot` reports it too.
 
 ## 0.27.0-beta.1

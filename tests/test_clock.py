@@ -217,14 +217,13 @@ async def test_four_byte_reply_reports_not_reported(hass: HomeAssistant, enable_
         [c.stop() for c in ctx]
 
 
-async def test_a_clock_that_stands_still_while_connected_is_not_a_warning(
+async def test_a_clock_that_keeps_running_while_connected_is_not_a_warning(
     hass: HomeAssistant, enable_bluetooth, freezer, caplog
 ):
-    """Observed on real sensors: the clock does not advance during a connection. No read-back, so nothing to warn about."""
+    """The sensor clock runs on during a connection (pvvx main_loop accumulates ticks). No read-back, so nothing to warn about."""
     caplog.set_level("DEBUG", logger="custom_components.pvvx_ota")
     await berlin(hass, freezer)
     client = FakeClient(cfg=SAMPLE)
-    client.clock_frozen_while_connected = True
     entry, calls, ctx = await setup_cfg_entry(hass, client)
     try:
         assert client.time_writes == [clk.build_set(TARGET)] and client.time_reads == 1
@@ -234,22 +233,15 @@ async def test_a_clock_that_stands_still_while_connected_is_not_a_warning(
         [c.stop() for c in ctx]
 
 
-def test_the_fake_clock_stands_still_while_connected():
+def test_the_fake_clock_runs_while_connected():
     now = [1000.0]
     client = FakeClient(cfg=SAMPLE)
     client.time_source = lambda: now[0]
-    client.clock_frozen_while_connected = True
     client.device_time = 500
-    now[0] += 10  # between connections: ticks
+    now[0] += 10
     assert client.device_time == 510
-    client._session_at = now[0]  # a connection opens
-    now[0] += 6
-    assert client.device_time == 510  # frozen while connected
-    client._lost += now[0] - client._session_at  # what disconnect() does
-    client._session_at = None
-    assert client.device_time == 510
-    now[0] += 4
-    assert client.device_time == 514
+    now[0] += 6  # a connection is open: the clock still counts
+    assert client.device_time == 516
 
 
 # ---- drift calibration (TelinkMiFlasher's method) -----------------------------------------------------------------
@@ -579,5 +571,20 @@ async def test_a_step_stored_as_something_else_sets_the_clock_again(
         await sim.read(hass, 49)
         assert "not retried" in caplog.text and entry.runtime_data.drift.last["result"] == "read-back mismatch"
         assert sim.client.time_writes[-1] == clk.build_set(sim.target)  # the rate changed: set the clock again
+    finally:
+        await finish(hass, entry, ctx)
+
+
+async def test_the_set_value_is_taken_at_the_write_not_at_the_read(hass: HomeAssistant, enable_bluetooth, freezer):
+    """Time passes inside the drift check (the 0x24 operations): the clock is set to the time of the write."""
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=100.0)
+    try:
+        sim.client.on_clock_command = lambda req: sim.now.__setitem__(0, sim.now[0] + 3) if req[:1] == b"\x24" else None
+        await sim.read(hass, 49)
+        assert entry.runtime_data.drift.last["result"] == "adjusted"
+        assert [c[0] for c in sim.client.step_commands] == [0x24, 0x24, 0x24]
+        assert sim.now[0] - (NOW_UTC.timestamp() + 49 * 3600) == 9  # three 0x24 operations, 3 s each
+        assert sim.client.time_writes[-1] == clk.build_set(sim.target)  # the time at the write, not 9 s earlier
+        assert sim.client.time_writes[-1] != clk.build_set(sim.target - 9)
     finally:
         await finish(hass, entry, ctx)
