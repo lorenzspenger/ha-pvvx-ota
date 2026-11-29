@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.27.0-beta.2
+
+Git tag `v0.27.0-beta.2`, manifest version `0.27.0b2`.
 
 **Recompile your proxies with the pairing package (now version 3).** Until then the *pairing package out of date* repair issue shows for them.
 
