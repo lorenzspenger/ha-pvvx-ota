@@ -319,7 +319,7 @@
     },
     "pin_erased_after_flash": {
       "title": "{name}: the PIN was erased by the flash",
-      "description": "The flash crossed firmware 5.7/5.8, which erases the sensor's EEPROM, and with it the PIN and the pairing table. The sensor is now not protected by a PIN. Set the PIN again with the pvvx_ota.set_pin action (Developer tools > Actions); the entry is paired again through its proxy by itself. The integration never sets a PIN itself. It clears when set_pin has run."
+      "description": "The flash crossed firmware 5.7/5.8, which erases the sensor's EEPROM, and with it the PIN and the pairing table. The sensor is now not protected by a PIN. Set the PIN again with the pvvx_ota.set_pin action (Developer tools > Actions); the entry is paired again through its proxy by itself. The integration never sets a PIN itself. If you do not want a PIN any more, call pvvx_ota.set_pin with the PIN 0 (the entry then works without a proxy pairing), or choose Ignore. If no proxy can pair the sensor, add the pairing package to a proxy first (see docs/pin-sensors.md in the integration repository). The issue clears when set_pin has run."
     },
     "pin_pairing_failed": {
       "title": "{name}: could not be paired with its PIN",
@@ -331,7 +331,7 @@
         "step": {
           "confirm": {
             "title": "Restore the previous settings",
-            "description": "The configuration of {name} was reset. Advertising type and encryption may differ from before, so check Home Assistant's BTHome entry. Select Submit to write the settings saved before the reset back to the sensor (the encryption flag too if it was on and the sensor still holds its key). Select Ignore instead to keep the current settings; the saved ones are then dropped. This issue clears by itself once a read shows the saved settings again."
+            "description": "The configuration of {name} was reset. Advertising type and encryption may differ from before, so check Home Assistant's BTHome entry. Select Submit to write the settings saved before the reset back to the sensor (the encryption flag too if it was on and the sensor still holds its key). To keep the current settings instead, close this dialog and choose Ignore in the issue's menu; the saved ones are then dropped. This issue clears by itself once a read shows the saved settings again."
           }
         },
         "error": {
@@ -405,7 +405,7 @@
         "step": {
           "confirm": {
             "title": "Write the saved calibration back",
-            "description": "The flash of {name} reset its temperature and humidity calibration. Select Submit to write the saved offsets back: temperature {temperature}, humidity {humidity}. Select Ignore instead to keep what the sensor has now; the saved offsets are then dropped."
+            "description": "The flash of {name} reset its temperature and humidity calibration. Select Submit to write the saved offsets back: temperature {temperature}, humidity {humidity}. To keep what the sensor has now, close this dialog and select Ignore on the repair; the saved offsets are then dropped."
           }
         },
         "error": {
@@ -569,7 +569,7 @@
         "data_description": {
           "min_battery_v": "A flash is refused below this voltage (flash_latest and flash_file can override it with force).",
           "auto_clock_sync": "Check the sensor's clock in connections made anyway. On most sensors it is set after a sensor restart or when it is more than 60 s off; on the MJWSD05MMC and LYWSD02MMC when it is more than 5 s off. Also corrects a clock that runs fast or slow, by changing a calibration value stored in the sensor.",
-          "auto_restore_encryption": "A flash across the 5.7/5.8 boundary clears the encryption flag and gives the sensor a new random key. The old key is always written back; this option decides only whether the flag is switched on again (if it was on before). With the option off, the key is back on the sensor and encryption stays off until you switch it on (Restore, or set_encryption with keep_key).",
+          "auto_restore_encryption": "A flash clears the encryption flag; this option switches it on again if it was on before. Across the 5.7/5.8 boundary the sensor also gets a new random key; the old key is written back in either case. With the option off, the key is back on the sensor and encryption stays off until you switch it on (Restore, or set_encryption with keep_key).",
           "device_poll_interval": "A Bluetooth connection per sensor. The firmware list and update offers are refreshed separately (every 12 hours, no Bluetooth), and a flash or the Refresh button read the sensor anyway."
         }
       }

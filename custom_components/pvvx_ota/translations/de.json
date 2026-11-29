@@ -319,7 +319,7 @@
     },
     "pin_erased_after_flash": {
       "title": "{name}: Der Flash hat die PIN gelöscht",
-      "description": "Der Flash hat die Firmware-Grenze 5.7/5.8 überschritten, dabei wird das EEPROM des Sensors gelöscht, und mit ihm die PIN und die Koppeltabelle. Der Sensor ist jetzt nicht mehr durch eine PIN geschützt. Setze die PIN mit der Aktion pvvx_ota.set_pin neu (Entwicklerwerkzeuge > Aktionen); der Eintrag wird über seinen Proxy von selbst wieder gekoppelt. Die Integration setzt nie selbst eine PIN. Die Meldung verschwindet, sobald set_pin ausgeführt wurde."
+      "description": "Der Flash hat die Firmware-Grenze 5.7/5.8 überschritten, dabei wird das EEPROM des Sensors gelöscht, und mit ihm die PIN und die Koppeltabelle. Der Sensor ist jetzt nicht mehr durch eine PIN geschützt. Setze die PIN mit der Aktion pvvx_ota.set_pin neu (Entwicklerwerkzeuge > Aktionen); der Eintrag wird über seinen Proxy von selbst wieder gekoppelt. Die Integration setzt nie selbst eine PIN. Wenn du keine PIN mehr willst, rufe pvvx_ota.set_pin mit der PIN 0 auf (der Eintrag funktioniert dann ohne Proxy-Kopplung) oder wähle „Ignorieren“. Kann kein Proxy den Sensor koppeln, füge zuerst das Koppel-Paket zu einem Proxy hinzu (siehe docs/pin-sensors.md im Repository der Integration). Die Meldung verschwindet, sobald set_pin ausgeführt wurde."
     },
     "pin_pairing_failed": {
       "title": "{name}: konnte nicht mit seiner PIN gekoppelt werden",
@@ -331,7 +331,7 @@
         "step": {
           "confirm": {
             "title": "Einstellungen von vor dem letzten Flash oder Reset wiederherstellen",
-            "description": "Die Konfiguration von {name} wurde zurückgesetzt. Advertising-Typ und Verschlüsselung können sich geändert haben, prüfe daher den BTHome-Eintrag in Home Assistant. Wähle „Senden“, um die vor dem Zurücksetzen gespeicherten Einstellungen auf den Sensor zurückzuschreiben (auch das Verschlüsselungs-Flag, wenn es an war und der Sensor den Schlüssel noch hat). Das Problem verschwindet von selbst, sobald ein Lesen wieder die gespeicherten Einstellungen zeigt. Wähle stattdessen „Ignorieren“, um die aktuellen Einstellungen zu behalten; die gespeicherten werden dann verworfen."
+            "description": "Die Konfiguration von {name} wurde zurückgesetzt. Advertising-Typ und Verschlüsselung können sich geändert haben, prüfe daher den BTHome-Eintrag in Home Assistant. Wähle „Senden“, um die vor dem Zurücksetzen gespeicherten Einstellungen auf den Sensor zurückzuschreiben (auch das Verschlüsselungs-Flag, wenn es an war und der Sensor den Schlüssel noch hat). Das Problem verschwindet von selbst, sobald ein Lesen wieder die gespeicherten Einstellungen zeigt. Um stattdessen die aktuellen Einstellungen zu behalten, schließe diesen Dialog und wähle „Ignorieren“ im Menü des Problems; die gespeicherten werden dann verworfen."
           }
         },
         "error": {
@@ -405,7 +405,7 @@
         "step": {
           "confirm": {
             "title": "Gespeicherte Kalibrierung zurückschreiben",
-            "description": "Der Flash von {name} hat die Temperatur- und Feuchte-Kalibrierung zurückgesetzt. Wähle „Senden“, um die gespeicherten Offsets zurückzuschreiben: Temperatur {temperature}, Feuchte {humidity}. Wähle stattdessen „Ignorieren“, um zu behalten, was der Sensor jetzt hat; die gespeicherten Offsets werden dann verworfen."
+            "description": "Der Flash von {name} hat die Temperatur- und Feuchte-Kalibrierung zurückgesetzt. Wähle „Senden“, um die gespeicherten Offsets zurückzuschreiben: Temperatur {temperature}, Feuchte {humidity}. Um zu behalten, was der Sensor jetzt hat, schließe diesen Dialog und wähle in der Meldung „Ignorieren“; die gespeicherten Offsets werden dann verworfen."
           }
         },
         "error": {
@@ -569,7 +569,7 @@
         "data_description": {
           "min_battery_v": "Unterhalb dieser Spannung wird der Flash verweigert (flash_latest und flash_file können das mit force übergehen).",
           "auto_clock_sync": "Prüft die Uhr des Sensors in ohnehin bestehenden Verbindungen. Bei den meisten Sensoren wird sie nach einem Neustart des Sensors oder bei mehr als 60 s Abweichung gestellt, beim MJWSD05MMC und LYWSD02MMC ab mehr als 5 s. Korrigiert außerdem eine zu schnell oder zu langsam laufende Uhr, indem ein im Sensor gespeicherter Kalibrierwert geändert wird.",
-          "auto_restore_encryption": "Ein Flash über die Grenze 5.7/5.8 löscht das Verschlüsselungs-Flag und gibt dem Sensor einen neuen zufälligen Schlüssel. Der alte Schlüssel wird immer zurückgeschrieben; diese Option entscheidet nur, ob das Flag wieder eingeschaltet wird (wenn es vorher an war). Ist sie aus, ist der Schlüssel zurück im Sensor und die Verschlüsselung bleibt aus, bis Sie sie einschalten (Wiederherstellen oder set_encryption mit keep_key).",
+          "auto_restore_encryption": "Ein Flash löscht das Verschlüsselungs-Flag; diese Option schaltet es wieder ein, wenn es vorher an war. Über die Grenze 5.7/5.8 bekommt der Sensor außerdem einen neuen zufälligen Schlüssel; der alte Schlüssel wird in beiden Fällen zurückgeschrieben. Ist die Option aus, ist der Schlüssel zurück im Sensor und die Verschlüsselung bleibt aus, bis du sie einschaltest (Wiederherstellen oder set_encryption mit keep_key).",
           "device_poll_interval": "Eine Bluetooth-Verbindung pro Sensor. Die Firmware-Liste und die Update-Angebote werden getrennt aktualisiert (alle 12 Stunden, ohne Bluetooth); ein Flash oder die Aktualisieren-Taste lesen den Sensor ohnehin."
         }
       }
