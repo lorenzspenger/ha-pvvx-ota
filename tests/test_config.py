@@ -211,6 +211,9 @@ def connection(client_factory, calls):
 def fast_batch(monkeypatch):
     monkeypatch.setattr("custom_components.pvvx_ota.store.BATCH_WINDOW", 0.05)
     monkeypatch.setattr("custom_components.pvvx_ota.store.KEY_WRITEBACK_RETRY", (0.0, 0.0))
+    monkeypatch.setattr(
+        "custom_components.pvvx_ota.store.POST_FLASH_QUIET", 0.05
+    )  # the cap of a quiet wait; tests of it set 30
 
 
 async def setup_cfg_entry(hass, client, hw=10, version=0x59, options=None):

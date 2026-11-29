@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The post-flash work across firmware 5.7/5.8 uses one connection** after the version read, instead of up to four: key, encryption flag, calibration and settings are written in it and the clock is set last. What a connection could not finish is retried (up to three connections).
+- **The encryption key carried over a flash across 5.7/5.8 is written back also when *Switch BTHome encryption back on after a flash* is off;** the option now decides only about the encryption flag. The option's description says so (English and German).
+- **The calibration carried over a flash across 5.7/5.8 survives a Home Assistant restart in the window** and is written back after it. If it cannot be written, the new repair issue *the calibration was not carried over the flash* is raised instead of an INFO line in the log.
+- **The first read after setup, the Refresh button and settings writes wait (at most 30 s) while the sensor is rebooting,** like a flash does, instead of connecting to it. There is one quiet period per sensor.
+- **A flash that fails before the end marker no longer leaves the key marker in the saved settings.**
+- **Docs: the settings that are not carried over a flash across 5.7/5.8** (connect latency, averaging, LCD refresh, advertising delay, comfort parameters, trigger and reed-switch settings, device name, clock tick step) and that pvvx itself says a reconfiguration is needed after 5.8.
 - **The encryption key carried over a flash across firmware 5.7/5.8 is written back up to three times** (10 s and 30 s apart) instead of once, and is kept until the write is confirmed. If the sensor took the key and only the encryption flag could not be switched on, the *encryption was not switched back on* repair is raised (not *the flash replaced the encryption key*), so the flag-only fix stays available.
 - **A key write that gets no reply is read back,** after the carried-key write-back and in `pvvx_ota.set_encryption`. If the sensor holds the intended key the call succeeds (a generated key is returned as usual); otherwise the error says whether nothing changed, another key is on the sensor, or the key is unknown. Keys are never logged or put in an error.
 - **A flash across firmware 5.7/5.8 on a PIN-bonded sensor raises the repair issue *the flash erased the PIN*,** which asks you to set the PIN again with `pvvx_ota.set_pin` and clears once that has run. The integration still never sets a PIN itself.

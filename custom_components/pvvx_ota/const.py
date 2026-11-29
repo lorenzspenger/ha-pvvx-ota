@@ -25,6 +25,9 @@ KEY_WRITEBACK_RETRY = (10.0, 30.0)  # waits before the 2nd and 3rd attempt to wr
 CONF_VERIFY_PENDING = (
     "verify_pending"  # entry data while a post-flash version check is outstanding: {expected, unverified, at}
 )
+CONF_CARRY_CALIB = (
+    "carry_calib"  # entry data while a flash across the 5.7/5.8 boundary carries the sensor coefficients (not secret)
+)
 VERIFY_PENDING_MAX_AGE = (
     2 * 3600
 )  # seconds after which a verify_pending marker (a restart long after a flash) is ignored and dropped

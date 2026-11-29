@@ -111,7 +111,7 @@ async def test_a_flash_over_an_unconfirmed_outcome_is_allowed_and_keeps_the_snap
         assert old is not None and old.state == "unconfirmed" and carried(store) == OLD_KEY
         client.flash_to = 0x5A
         client.marker_sent = False  # the sensor has booted since
-        entry.runtime_data.session.quiet_until = 0.0  # the quiet period of the first flash is over
+        entry.runtime_data.quiet_until = 0.0  # the quiet period of the first flash is over
         started, timer = capture_timers()
         with timer:
             await flash(hass)  # not refused, although nothing has been read since
@@ -139,7 +139,7 @@ async def test_a_flash_over_an_unconfirmed_outcome_without_a_snapshot_takes_one(
         assert entry.runtime_data.snapshot is None
         client.flash_to = 0x5A
         client.marker_sent = False  # the sensor has booted since
-        entry.runtime_data.session.quiet_until = 0.0  # the quiet period of the first flash is over
+        entry.runtime_data.quiet_until = 0.0  # the quiet period of the first flash is over
         with capture_timers()[1]:
             await flash(hass)
         assert entry.runtime_data.snapshot is not None
@@ -165,8 +165,9 @@ async def test_a_refresh_read_settles_an_unconfirmed_flash_with_the_carried_key(
 
 
 async def test_a_flash_waits_out_the_quiet_period_of_a_rebooting_sensor(
-    hass: HomeAssistant, enable_bluetooth, fast_batch
+    hass: HomeAssistant, enable_bluetooth, fast_batch, monkeypatch
 ):
+    monkeypatch.setattr("custom_components.pvvx_ota.store.POST_FLASH_QUIET", 30)
     client = FakeClient(cfg=HW0)
     entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0)
     try:
@@ -188,7 +189,8 @@ async def test_a_flash_waits_out_the_quiet_period_of_a_rebooting_sensor(
         [c.stop() for c in ctx]
 
 
-async def test_the_quiet_wait_is_bounded(hass: HomeAssistant, enable_bluetooth, fast_batch):
+async def test_the_quiet_wait_is_bounded(hass: HomeAssistant, enable_bluetooth, fast_batch, monkeypatch):
+    monkeypatch.setattr("custom_components.pvvx_ota.store.POST_FLASH_QUIET", 30)
     client = FakeClient(cfg=HW0)
     entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0)
     try:

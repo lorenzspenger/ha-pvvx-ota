@@ -212,6 +212,7 @@ async def test_set_flashing_notifies_every_store_once_per_change(hass: HomeAssis
 def test_the_session_never_shows_its_key():
     session = FlashSession.__new__(FlashSession)
     session.expected, session.unverified, session.end_marker_sent = 0x59, False, False
+    session._store = type("S", (), {"drop_persisted_calib": lambda self: None})()
     session._carry_key = b"\x01" * 16
     assert "01" not in repr(session) and "carry" not in repr(session)
     assert session.carry_key == b"\x01" * 16

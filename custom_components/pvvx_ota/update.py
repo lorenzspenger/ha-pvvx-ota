@@ -27,12 +27,13 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.service import async_register_platform_entity_service
 from homeassistant.util import dt as dt_util
 
-from .config import VERIFIED_VERSIONS, crosses_eep_boundary
+from .config import VERIFIED_VERSIONS
 from .const import (
     BATTERY_MAX_AGE,
     CATALOG_POLL_INTERVAL,
     CATALOG_RETRY,
     CONF_BETA,
+    CONF_CARRY_CALIB,
     CONF_HW_ID,
     CONF_MIN_BATTERY_V,
     CONF_POLL_INTERVAL,
@@ -493,10 +494,7 @@ class PvvxUpdateEntity(UpdateEntity):
 
     async def _async_poll_device(self) -> None:
         """Read the installed version over Bluetooth, best effort."""
-        session = self._store_cfg.session
-        if asyncio.get_running_loop().time() < max(
-            session.quiet_until if session else 0.0, self._store_cfg.quiet_until
-        ):
+        if self._store_cfg.quiet_left() > 0:
             # HA's own refresh right after the flash service would connect to a rebooting sensor (and a proxy that still
             # holds the old link refuses it); the scheduled post-flash check reads it later
             _LOGGER.debug("%s: version read skipped, the sensor is rebooting after a flash", self._name)
@@ -560,6 +558,7 @@ class PvvxUpdateEntity(UpdateEntity):
             assert expected is not None
             self._wrong_version(ver, expected)
             self._store_cfg.end_session(session)
+            self._store_cfg.clear_carry()  # nothing crossed the boundary: coefficients kept for it are not needed
             return
         self._store_cfg.flash_succeeded()
         self._entry.async_create_task(self.hass, self._async_after_settled(session), "pvvx_ota after-flash work")
@@ -796,19 +795,12 @@ class PvvxUpdateEntity(UpdateEntity):
 
     async def _wait_quiet(self) -> None:
         """The sensor is rebooting (after a flash, a reboot or a setting): wait out what is left of the quiet period."""
-        session = self._store_cfg.session
-        wait = (
-            max(session.quiet_until if session else 0.0, self._store_cfg.quiet_until)
-            - asyncio.get_running_loop().time()
-        )
-        if wait <= 0:
+        if self._store_cfg.quiet_left() <= 0:
             return
-        wait = min(wait, POST_FLASH_QUIET)
-        _LOGGER.debug("%s: waiting %.0f s for the sensor to finish rebooting before the flash", self._name, wait)
         self._attr_in_progress = True  # shown like a queued flash
         self.async_write_ha_state()
         try:
-            await asyncio.sleep(wait)
+            await self._store_cfg.wait_quiet()
         finally:
             self._attr_in_progress = False
             self.async_write_ha_state()
@@ -979,6 +971,8 @@ class PvvxUpdateEntity(UpdateEntity):
                     if not keep_carry:
                         session.clear_marker()  # the old firmware is still on the sensor: nothing to check
                         self._store_cfg.end_session(session)
+                        if not session.end_marker_sent and not session.inherited:
+                            self._store_cfg.forget_pending_key()  # failed before the end marker: no key crosses anything
                 self._store_cfg.last_flash = record
                 shared.set_flashing(self.hass, None)
                 self._attr_in_progress = False
@@ -1090,7 +1084,7 @@ class PvvxUpdateEntity(UpdateEntity):
     def _resume_verify(self) -> None:
         """At setup (restart, reload, update of the integration): a check that was outstanding when the entry went away runs
         now. It waits out what is left of the quiet period, at least FIRST_READ_STAGGER (Bluetooth and the proxies may still be
-        starting). The carried key did not survive, so a flash across the EEPROM boundary ends in the encryption_key_replaced issue."""
+        starting). The carried key did not survive, so a flash across the EEPROM boundary ends in the encryption_key_replaced issue; the coefficients did (entry data) and are written back."""
         marker = self._entry.data.get(CONF_VERIFY_PENDING)
         if not isinstance(marker, dict):
             return
@@ -1105,6 +1099,8 @@ class PvvxUpdateEntity(UpdateEntity):
             _LOGGER.debug("%s: dropping a stale post-flash check marker (%.0f s old)", self._name, age)
             self._store_cfg.clear_verify_marker()
             self._store_cfg.end_session()
+            if self._entry.data.get(CONF_CARRY_CALIB) is not None:
+                self._store_cfg.calibration_not_carried()  # the window is over, the coefficients were never written
             return
         delay = max(POST_FLASH_DELAY - max(age, 0.0), FIRST_READ_STAGGER)
         session = self._store_cfg.open_session(marker.get("expected"), bool(marker.get("unverified")))
@@ -1117,15 +1113,6 @@ class PvvxUpdateEntity(UpdateEntity):
         self._verifying = True  # shown as in progress while the resumed check waits and runs
         session.start_quiet(delay)
         _LOGGER.info("%s: resuming the post-flash version check in %.0f s", self._name, delay)
-        snap = self._store_cfg.snapshot
-        if marker.get("expected") is None or crosses_eep_boundary(
-            snap.get("version") if snap else None, marker.get("expected")
-        ):
-            _LOGGER.info(
-                "%s: after a restart a flash across the EEPROM rewrite cannot carry the sensor coefficients over: "
-                "check the temperature/humidity offsets",
-                self._name,
-            )
         self._schedule_verify(session, delay)
 
     def _schedule_check(self, session: FlashSession, expected: int | None, unverified: bool = False) -> None:

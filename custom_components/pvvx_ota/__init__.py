@@ -28,6 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 
 ISSUE_KEYS = (
     "adv_type_changed",
+    "calibration_not_carried",
     "encryption_changed",
     "encryption_key_replaced",
     "encryption_restore_failed",

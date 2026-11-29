@@ -9,6 +9,7 @@ import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -33,6 +34,7 @@ from .const import (
     CONF_AUTO_RESTORE_ENCRYPTION,
     CONF_BONDED_SCANNER,
     CONF_CALIB_KNOWN,
+    CONF_CARRY_CALIB,
     CONF_HW_ID,
     CONF_PIN,
     CONF_PIN_BONDED,
@@ -42,6 +44,7 @@ from .const import (
     DOMAIN,
     FIRST_READ_RETRY,
     KEY_WRITEBACK_RETRY,
+    POST_FLASH_QUIET,
 )
 from .device import SilentLinkError, async_connected
 from .errors import ha_error, ota_error, validation_error
@@ -96,6 +99,32 @@ async def write_key_checked(
         raise ha_error("key_not_accepted", name=name)
 
 
+@dataclass
+class _CarryWork:
+    """What the post-flash work across the 5.7/5.8 boundary still has to do; it survives retries of the connection."""
+
+    key: bytes | None  # the carried key (memory only), None: nothing to carry
+    flag: bool  # switch encryption on after the key (the option); the key is written either way
+    calib: calibmod.Coef | None
+    changes: dict[str, int]
+    key_accepted: bool = False  # the sensor holds the key
+    key_done: bool = False  # ... and the flag is as wanted
+    calib_done: bool = False
+    calib_lost: bool = False  # cannot be carried (older firmware, other chip): nothing to retry
+    settings_done: bool = False
+
+    def __post_init__(self) -> None:
+        self.settings_done = not self.changes
+
+    @property
+    def finished(self) -> bool:
+        return (
+            (self.key is None or self.key_done)
+            and (self.calib is None or self.calib_done or self.calib_lost)
+            and self.settings_done
+        )
+
+
 class ConfigStore:
     """Holds what we know of one sensor's configuration. Never polls: reads happen at setup, after a flash
     and on the refresh button."""
@@ -112,7 +141,6 @@ class ConfigStore:
         self._proxy_missing_reads = 0  # failed reads in a row because the paired proxy does not see the sensor
         self._unreachable = False  # a read failed and none worked since: logged once, and once more when it is back
         self._writing = False  # the running flush has taken its batch and is on the wire: new changes need the next one
-        self._clock_last = False  # the next batch is the last connection of the post-flash work: it sets the clock
         self.flash_latest: Callable[[], Awaitable[None]] | None = (
             None  # set by the update entity (same path as Install)
         )
@@ -122,7 +150,7 @@ class ConfigStore:
         self.drift = driftmod.ClockDrift(on_measure=self.async_notify)  # clock drift calibration (drift.py)
         self.calib: calibmod.Coef | None = None  # sensor coefficients (command 0x25), None if not readable here
         self.last_flash: dict[str, Any] | None = None  # timings/result of the last flash (diagnostics)
-        self.quiet_until = 0.0  # event-loop time until which nothing else should connect (sensor is rebooting)
+        self.quiet_until = 0.0  # event-loop time until which nothing else should connect (the sensor is rebooting after a flash, a reboot or a setting): the one quiet period
         self._unwatch: Callable[[], None] | None = None  # BTHome readings watched while encryption_changed is open
         self.first_read: asyncio.Task[None] | None = None  # the background first read of this setup (tests await it)
         self.read_seq = (
@@ -446,6 +474,38 @@ class ConfigStore:
             data = {k: v for k, v in entry.data.items() if k != CONF_VERIFY_PENDING}
             self.hass.config_entries.async_update_entry(entry, data=data)
 
+    # -- the quiet period (one field for the reboot, the flash and everything else that restarts the sensor) ----------
+    def start_quiet(self, seconds: float) -> None:
+        self.quiet_until = asyncio.get_running_loop().time() + seconds
+
+    def quiet_left(self) -> float:
+        return max(0.0, self.quiet_until - asyncio.get_running_loop().time())
+
+    async def wait_quiet(self) -> float:
+        """Wait out what is left of the quiet period, at most POST_FLASH_QUIET (never refuse: the sensor is only rebooting).
+        Returns the seconds waited."""
+        wait = min(self.quiet_left(), POST_FLASH_QUIET)
+        if wait > 0:
+            _LOGGER.debug("%s: waiting %.0f s for the sensor to finish rebooting", self.name, wait)
+            await asyncio.sleep(wait)
+        return wait
+
+    # -- the coefficients carried across the boundary, kept in the entry data (not secret) ------------------------
+    def persist_carry_calib(self, data: dict[str, Any]) -> None:
+        if self.entry_alive and self.entry.data.get(CONF_CARRY_CALIB) != data:
+            self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_CARRY_CALIB: data})
+
+    def drop_persisted_calib(self) -> None:
+        if self.entry_alive and CONF_CARRY_CALIB in self.entry.data:
+            data = {k: v for k, v in self.entry.data.items() if k != CONF_CARRY_CALIB}
+            self.hass.config_entries.async_update_entry(self.entry, data=data)
+
+    def calibration_not_carried(self) -> None:
+        """The coefficients kept for the boundary were never written (the window is over): a repair issue, then they are dropped."""
+        _LOGGER.warning("%s: the calibration could not be carried over the flash", self.name)
+        self._issue("calibration_not_carried")
+        self.drop_persisted_calib()
+
     def forget_pending_key(self) -> None:
         """The flash did not change the firmware: nobody needs to carry a key any more."""
         self.clear_carry()
@@ -454,6 +514,7 @@ class ConfigStore:
     def clear_carry(self) -> None:
         if self.session is not None:
             self.session.clear_carry()
+        self.drop_persisted_calib()  # also when no session is left (a restart in the window): the entry data is the carrier
 
     async def prepare_carry(self, client: Any, raw: bytes, target: int | None) -> None:
         """In the connection of a flash, after the snapshot: if the flash crosses the 5.7/5.8 EEPROM rewrite (``target`` None: the
@@ -508,42 +569,6 @@ class ConfigStore:
             _LOGGER.info("%s: the temperature/humidity calibration is carried over the flash", self.name)
         else:
             _LOGGER.debug("%s: the sensor coefficients are the factory values, nothing to carry over", self.name)
-
-    async def _write_back_calib(self, coef: calibmod.Coef, clock: bool = False) -> None:
-        """Write the carried coefficients to the new firmware (command 0x25) and compare the sensor's reply. Never raises."""
-        version = cfgmod.version_of(self.raw or b"") or 0
-        if version < calibmod.MIN_VERSION:
-            _LOGGER.info(
-                "%s: the new firmware (V%s) has no compatible sensor-coefficient command, the calibration is not carried over",
-                self.name,
-                fmt_version(version),
-            )
-            return
-        try:
-            async with self._session() as client:
-                raw = await read_cfg_raw(client)
-                current = calibmod.parse(await send_command(client, b"\x25", 0x25, timeout=CALIB_TIMEOUT))
-                if current.sensor_type != coef.sensor_type:
-                    _LOGGER.warning(
-                        "%s: the sensor chip type differs after the flash, the calibration is not carried over",
-                        self.name,
-                    )
-                else:
-                    new = calibmod.parse(
-                        await send_command(client, bytes([calibmod.CMD_CFS]) + coef.raw, 0x25, timeout=CALIB_TIMEOUT)
-                    )
-                    self.calib = new
-                    if new.raw == coef.raw:
-                        _LOGGER.info("%s: the temperature/humidity calibration was carried over the flash", self.name)
-                    else:
-                        _LOGGER.warning(
-                            "%s: the sensor did not keep the calibration coefficients after the flash", self.name
-                        )
-                    self.async_notify()
-                if clock:
-                    await self.auto_clock(client, raw)  # the last step of the post-flash work
-        except (HomeAssistantError, OtaError, calibmod.CalibError) as err:
-            _LOGGER.warning("%s: the calibration could not be written back after the flash: %s", self.name, err)
 
     async def _read_calib(self, client: Any, raw: bytes) -> None:
         """Read the sensor coefficients in the connection we have anyway (non-fatal: older firmware lacks them)."""
@@ -718,6 +743,7 @@ class ConfigStore:
 
     async def async_initial_read(self) -> None:
         """Authenticate and read the block (setup). Raises HomeAssistantError/OtaError when that is not possible."""
+        await self.wait_quiet()
         async with get_shared(self.hass).lock, async_connected(self.hass, self.address, self.name) as client:
             raw = await read_cfg_raw(client)
             await self._read_calib(client, raw)
@@ -729,6 +755,7 @@ class ConfigStore:
         shared = get_shared(self.hass)
         if shared.flashing:
             raise ha_error("flash_running")
+        await self.wait_quiet()
         try:
             async with shared.lock, async_connected(self.hass, self.address, self.name) as client:
                 raw = await read_cfg_raw(client)
@@ -768,19 +795,19 @@ class ConfigStore:
 
     async def _flush_batch(self) -> None:
         await asyncio.sleep(BATCH_WINDOW)
+        await self.wait_quiet()  # more changes may join the batch meanwhile
         changes, self._pending = self._pending, {}
         if self._closed or not self.entry_alive:
             _LOGGER.debug("%s: entry unloaded or removed, %d pending change(s) dropped", self.name, len(changes))
             return
         self._writing = True
-        clock, self._clock_last = self._clock_last, False
         try:
-            await self._write(changes, clock)
+            await self._write(changes)
         finally:
             self._writing = False
             self.async_notify()  # drop the optimistic values: show what the sensor really has
 
-    async def _write(self, changes: dict[str, int], clock: bool = False) -> None:
+    async def _write(self, changes: dict[str, int]) -> None:
         shared = get_shared(self.hass)
         async with shared.lock:
             if shared.flashing:
@@ -791,18 +818,16 @@ class ConfigStore:
                     raw = await read_cfg_raw(client)
                     payload = cfgmod.apply(raw, changes, parse_cfg(raw)[1])
                     if payload == raw[2:]:
-                        if clock:
-                            await self.auto_clock(client, raw)
                         self.set_raw(raw)
                         return
                     _LOGGER.debug("%s: writing %s -> %s", self.name, raw[2:].hex(), payload.hex())
                     echoed = await write_cfg(client, payload)
-                    if clock:
-                        await self.auto_clock(
-                            client, echoed
-                        )  # the last step; after a restart the sensor restores its time from its last history record + 5 s, so this set is only approximately kept
             except (OtaError, cfgmod.ConfigError) as err:
                 raise ota_error(self.name, err) from err
+        self._check_written(echoed, payload, changes)
+
+    def _check_written(self, echoed: bytes, payload: bytes, changes: dict[str, int]) -> None:
+        """Take the block the sensor echoed after a write; raise when it holds other values than requested."""
         self.set_raw(echoed)
         if "adv_type" in changes and cfgmod.get(echoed, "adv_type") != 3:
             self._issue("adv_type_changed")
@@ -867,20 +892,33 @@ class ConfigStore:
             self._drop_pending()
 
     async def _carry_over(self, snap: dict[str, Any]) -> None:
-        """After a flash across the 5.7/5.8 EEPROM rewrite the sensor starts with defaults and a new random key: write the key
-        and the settings back. Without the key (not read, or lost with a restart) encryption stays off and a repair issue says so.
-        The clock is set in the last connection of the sequence (the writes may restart the sensor; it then restores its time from its last history record + 5 s, so a set made before the restart is only approximately kept)."""
-        changes = {k: v for k, v in self._restorable(snap).items() if self.value(k) != v}
-        calib = self.session.take_carry_calib() if self.session is not None else None
-        if snap.get("crypto") and cfgmod.get(self.raw or b"", "adv_crypto") == 0:
-            key = self.session.carry_key if self.session is not None else None  # kept until the write-back is confirmed
-            result = "failed"
-            if key is not None and self.entry.options.get(CONF_AUTO_RESTORE_ENCRYPTION, True):
-                result = await self._write_back_key_retried(key, clock=not changes and calib is None)
-            if result == "done":
+        """After a flash across the 5.7/5.8 EEPROM rewrite the sensor starts with defaults and a new random key: write the key,
+        the sensor coefficients and the settings back, in one connection (``_carry_attempt``) that ends with the clock set. Without the
+        key (not read, or lost with a restart) encryption stays off and a repair issue says so. The key is written whether or not
+        the option "switch encryption back on" is on; the option only decides about the flag. The coefficients come from the
+        session or, after a restart in the window, from the entry data."""
+        session = self.session
+        calib = session.take_carry_calib() if session is not None else None
+        if calib is None:
+            calib = calibmod.load(self.entry.data.get(CONF_CARRY_CALIB))
+        crypto = bool(snap.get("crypto")) and cfgmod.get(self.raw or b"", "adv_crypto") == 0
+        work = _CarryWork(
+            key=session.carry_key if crypto and session is not None else None,  # kept until the write-back is confirmed
+            flag=bool(self.entry.options.get(CONF_AUTO_RESTORE_ENCRYPTION, True)),
+            calib=calib,
+            changes={k: v for k, v in self._restorable(snap).items() if self.value(k) != v},
+        )
+        await self._carry_retried(work)
+        if crypto:
+            if work.key_done:
                 self._clear_issue("encryption_key_replaced")
-                _LOGGER.info("%s: BTHome encryption and its key carried over the firmware flash", self.name)
-            elif result == "flag_failed":
+                _LOGGER.info(
+                    "%s: BTHome encryption and its key carried over the firmware flash"
+                    if work.flag
+                    else "%s: the encryption key was carried over the firmware flash; encryption stays off (option)",
+                    self.name,
+                )
+            elif work.key_accepted:
                 # the sensor holds the right key, only the flag is off: the flag-only restore is still possible
                 _LOGGER.warning(
                     "%s: the encryption key was carried over but encryption could not be switched on", self.name
@@ -890,58 +928,118 @@ class ConfigStore:
                 _LOGGER.warning("%s: the flash replaced the encryption key and it was not carried over", self.name)
                 self._issue("encryption_key_replaced")
         if calib is not None:
-            await self._write_back_calib(
-                calib, clock=not changes
-            )  # after the key, before the settings; the clock stays last
-        if changes:
-            try:
-                self._clock_last = True
-                await self.async_request(changes)
-            except HomeAssistantError as err:
-                _LOGGER.warning("%s: settings could not be carried over the flash: %s", self.name, err)
-            finally:
-                self._clock_last = False
+            if work.calib_done:
+                self._clear_issue("calibration_not_carried")
+            else:
+                _LOGGER.warning("%s: the calibration could not be carried over the flash", self.name)
+                self._issue("calibration_not_carried")
+        if not work.settings_done:
+            _LOGGER.warning("%s: settings could not be carried over the flash", self.name)
         if self._matches_snapshot(self.raw):
             self._clear_issue("reset_defaults")
         self._update_settings_issue()
 
-    async def _write_back_key_retried(self, key: bytes, clock: bool = False) -> str:
-        """Up to ``1 + len(KEY_WRITEBACK_RETRY)`` attempts, with a wait before each retry. Returns "done", "flag_failed" (the sensor
-        accepted the key, only the flag is off) or "failed" (the key was never confirmed). The key stays in the session meanwhile."""
-        accepted = False
+    async def _carry_retried(self, work: _CarryWork) -> None:
+        """Up to ``1 + len(KEY_WRITEBACK_RETRY)`` connections, with a wait before each retry, until nothing is left to do. What a
+        connection finished stays finished; the key stays in the session meanwhile."""
         for attempt in range(len(KEY_WRITEBACK_RETRY) + 1):
             if attempt:
                 await asyncio.sleep(KEY_WRITEBACK_RETRY[attempt - 1])
-            result = await self._write_back_key(key, clock=clock)
-            if result == "done":
-                return result
-            accepted = accepted or result == "flag_failed"
-        return "flag_failed" if accepted else "failed"
+            await self._carry_attempt(work)
+            if work.finished:
+                return
 
-    async def _write_back_key(self, key: bytes, clock: bool = False) -> str:
-        """One attempt: write the carried key to the sensor, check it, switch encryption on and check that. Returns "done",
-        "flag_failed" (the key is on the sensor) or "failed". Never raises, never logs the key."""
-        accepted = False
+    async def _carry_attempt(self, work: _CarryWork) -> None:
+        """One connection for all of the post-flash work: key (and flag), coefficients, settings, then the clock. A step that fails
+        does not stop the next one. Never raises, never logs the key."""
+        raw: bytes | None = None
         try:
             async with self._session() as client:
                 raw = await read_cfg_raw(client)
-                await write_key_checked(client, key, self.name)
-                accepted = True
-                if cfgmod.get(raw, "adv_crypto"):
-                    echoed = raw
-                else:
-                    payload = cfgmod.apply(raw, {"adv_crypto": 1}, parse_cfg(raw)[1], frozenset({"adv_crypto"}))
-                    echoed = await write_cfg(client, payload)
-                if clock:
-                    await self.auto_clock(client, echoed)  # the last step of the post-flash work
-            if cfgmod.get(echoed, "adv_crypto") != 1:
+                if work.key is not None and not work.key_done:
+                    raw = await self._carry_key_step(client, raw, work)
+                if work.calib is not None and not work.calib_done:
+                    await self._carry_calib_step(client, work.calib, work)
+                if not work.settings_done:
+                    raw = await self._carry_settings_step(client, raw, work)
+                await self.auto_clock(client, raw)  # the last step of the post-flash work
+        except (HomeAssistantError, OtaError, cfgmod.ConfigError) as err:
+            _LOGGER.warning("%s: the post-flash work could not use the connection: %s", self.name, err)
+        if raw is not None:
+            self.set_raw(raw)
+
+    async def _carry_key_step(self, client: Any, raw: bytes, work: _CarryWork) -> bytes:
+        """Write the carried key (read back when the reply is lost), then the flag when the option wants it."""
+        assert work.key is not None
+        try:
+            await write_key_checked(client, work.key, self.name)
+            work.key_accepted = True
+            if work.flag and not cfgmod.get(raw, "adv_crypto"):
+                payload = cfgmod.apply(raw, {"adv_crypto": 1}, parse_cfg(raw)[1], frozenset({"adv_crypto"}))
+                raw = await write_cfg(client, payload)
+            if work.flag and cfgmod.get(raw, "adv_crypto") != 1:
                 raise ha_error("encryption_not_switched_on", name=self.name)
         except (HomeAssistantError, OtaError, cfgmod.ConfigError) as err:
             _LOGGER.warning("%s: could not write the encryption key back: %s", self.name, err)
-            return "flag_failed" if accepted else "failed"
-        self.set_raw(echoed)
+            return raw
+        work.key_done = True
         self._clear_issue("encryption_restore_failed")
-        return "done"
+        return raw
+
+    async def _carry_calib_step(self, client: Any, coef: calibmod.Coef, work: _CarryWork) -> None:
+        """Write the carried coefficients (command 0x25) and compare the sensor's reply."""
+        version = cfgmod.version_of(self.raw or b"") or 0
+        if version < calibmod.MIN_VERSION:
+            _LOGGER.info(
+                "%s: the new firmware (V%s) has no compatible sensor-coefficient command, the calibration is not carried over",
+                self.name,
+                fmt_version(version),
+            )
+            work.calib_lost = True  # nothing to retry: the calibration is not carried (the issue says so)
+            return
+        try:
+            current = calibmod.parse(await send_command(client, b"\x25", 0x25, timeout=CALIB_TIMEOUT))
+            if current.sensor_type != coef.sensor_type:
+                _LOGGER.warning(
+                    "%s: the sensor chip type differs after the flash, the calibration is not carried over", self.name
+                )
+                work.calib_lost = True
+                return
+            new = calibmod.parse(
+                await send_command(client, bytes([calibmod.CMD_CFS]) + coef.raw, 0x25, timeout=CALIB_TIMEOUT)
+            )
+        except (OtaError, calibmod.CalibError) as err:
+            _LOGGER.warning("%s: the calibration could not be written back after the flash: %s", self.name, err)
+            return
+        self.calib = new
+        self.async_notify()
+        if new.raw == coef.raw:
+            work.calib_done = True
+            _LOGGER.info("%s: the temperature/humidity calibration was carried over the flash", self.name)
+        else:
+            _LOGGER.warning("%s: the sensor did not keep the calibration coefficients after the flash", self.name)
+            work.calib_lost = True  # a sensor that ignores the write will ignore it again
+
+    async def _carry_settings_step(self, client: Any, raw: bytes, work: _CarryWork) -> bytes:
+        """Write the exposed settings from the snapshot that differ from what the sensor holds now."""
+        echoed = raw
+        try:
+            changes = {k: v for k, v in work.changes.items() if cfgmod.get(raw, k) != v}
+            payload = cfgmod.apply(raw, changes, parse_cfg(raw)[1])
+            if payload == raw[2:]:
+                work.settings_done = True
+                return raw
+            _LOGGER.debug("%s: writing %s -> %s", self.name, raw[2:].hex(), payload.hex())
+            echoed = await write_cfg(client, payload)
+            work.settings_done = True  # a refusal or a clamped value below is not worth another attempt
+            self._check_written(echoed, payload, changes)
+            return echoed
+        except cfgmod.ConfigError as err:
+            work.settings_done = True
+            _LOGGER.warning("%s: settings could not be carried over the flash: %s", self.name, err)
+        except (HomeAssistantError, OtaError) as err:
+            _LOGGER.warning("%s: settings could not be carried over the flash: %s", self.name, err)
+        return echoed
 
     def _update_settings_issue(self) -> None:
         """Other settings are never re-applied automatically: a repair issue points at the Restore button.
@@ -1273,7 +1371,7 @@ class ConfigStore:
             except OtaError as err:
                 raise ha_error("reboot_not_confirmed", name=self.name, error=err) from err
         # leaving the session drops the link, which is what makes the sensor reboot
-        self.quiet_until = asyncio.get_running_loop().time() + REBOOT_QUIET
+        self.start_quiet(REBOOT_QUIET)
         _LOGGER.info("%s: reboot requested, the sensor restarts when the link drops", self.name)
         self.entry.async_create_background_task(self.hass, self._watch_return(), f"pvvx_ota_reboot_{self.address}")
 
@@ -1304,6 +1402,7 @@ class ConfigStore:
             except calibmod.CalibError as err:
                 raise ha_error("sensor_error", name=self.name, error=err) from err
         self.calib = new
+        self._clear_issue("calibration_not_carried")  # the offsets were set by hand since
         self.async_notify()
         expected = {"tk": current.tk, "hk": current.hk}
         if temp_offset is not None and new.temp_offset != round(temp_offset, 2):

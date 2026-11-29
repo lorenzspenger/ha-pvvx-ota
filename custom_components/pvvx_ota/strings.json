@@ -379,6 +379,10 @@
     "pairing_package_outdated": {
       "title": "{proxy}: pairing package out of date",
       "description": "The ESPHome pairing package on the proxy {proxy} is older than this integration expects (or has no version). Pairing still works, but newer features and error detection may be missing. Update the package in the proxy's YAML and compile it again (see the PIN sensor documentation). It clears by itself when the proxy reports the current version."
+    },
+    "calibration_not_carried": {
+      "title": "{name}: the calibration was not carried over the flash",
+      "description": "The flash reset the sensor's temperature and humidity calibration (offsets) to the factory values, and the saved values could not be written back (for example because Home Assistant restarted and the sensor was out of reach for too long). Set the offsets again with the temperature and humidity offset numbers if you had calibrated this sensor. It clears when you set an offset or when a later flash carries the calibration."
     }
   },
   "entity": {
@@ -533,7 +537,7 @@
         "data_description": {
           "min_battery_v": "A flash is refused below this voltage (flash_latest and flash_file can override it with force).",
           "auto_clock_sync": "Check the sensor's clock in connections made anyway. On most sensors it is set after a sensor restart or when it is more than 60 s off; on the MJWSD05MMC and LYWSD02MMC when it is more than 5 s off. Also corrects a clock that runs fast or slow, by changing a calibration value stored in the sensor.",
-          "auto_restore_encryption": "A flash clears the encryption flag; if it was on, it is switched on again (the key stays on the sensor).",
+          "auto_restore_encryption": "A flash across the 5.7/5.8 boundary clears the encryption flag and gives the sensor a new random key. The old key is always written back; this option decides only whether the flag is switched on again (if it was on before). With the option off, the key is back on the sensor and encryption stays off until you switch it on (Restore, or set_encryption with keep_key).",
           "device_poll_interval": "A Bluetooth connection per sensor. The firmware list and update offers are refreshed separately (every 12 hours, no Bluetooth), and a flash or the Refresh button read the sensor anyway."
         }
       }

@@ -176,6 +176,7 @@ async def test_switch_on_offers_beta_and_flashes_the_beta_image(hass: HomeAssist
         await hass.services.async_call(DOMAIN, "flash_latest", {"entity_id": "update.atc_000001"}, blocking=True)
         assert downloads == ["bin/ATC_v60.bin"]
         entry.runtime_data.end_session()  # the version check of the first flash is not under test here
+        entry.runtime_data.quiet_until = 0.0  # nor its quiet period
         # switching off returns to stable
         await hass.services.async_call("switch", "turn_off", {"entity_id": beta_switch(hass)}, blocking=True)
         await hass.async_block_till_done()
