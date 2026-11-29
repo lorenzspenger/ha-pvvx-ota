@@ -272,7 +272,8 @@ async def test_coefficients_that_cannot_be_written_after_a_restart_raise_a_repai
         fail_coef_commands(monkeypatch, {"on": True})
         await run_resumed(hass, entry, resumed)
         found = issue(hass, entry, NOT_CARRIED)
-        assert found and found.is_fixable and found.translation_key == NOT_CARRIED  # Submit writes the saved offsets
+        # Submit writes the saved offsets; a fixable issue has its own text (fix flow only, hassfest)
+        assert found and found.is_fixable and found.translation_key == f"{NOT_CARRIED}_fixable"
         assert found.translation_placeholders["temperature"] and found.translation_placeholders["humidity"]
         assert client.coef == client.default_coef
         assert CONF_CARRY_CALIB not in entry.data  # given up: removed

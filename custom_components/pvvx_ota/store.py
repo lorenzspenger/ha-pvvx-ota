@@ -545,7 +545,12 @@ class ConfigStore:
             self.hass.config_entries.async_update_entry(
                 self.entry, data={**self.entry.data, CONF_LOST_CALIB: calibmod.dump(coef)}
             )
-        self._issue("calibration_not_carried", fixable=keep, **self.lost_offsets(coef))
+        self._issue(
+            "calibration_not_carried",
+            fixable=keep,
+            text="calibration_not_carried_fixable" if keep else None,
+            **self.lost_offsets(coef),
+        )
 
     @staticmethod
     def lost_offsets(coef: calibmod.Coef) -> dict[str, str]:
@@ -1182,7 +1187,9 @@ class ConfigStore:
         _LOGGER.info("%s: BTHome encryption switched back on (the key stayed on the sensor)", self.name)
 
     # -- dangerous operations (each behind its own guard in the caller) -----
-    def _issue(self, key: str, fixable: bool = False, **placeholders: str) -> None:
+    def _issue(self, key: str, fixable: bool = False, text: str | None = None, **placeholders: str) -> None:
+        """``key`` names the issue (id = key + entry id); ``text`` selects another translation key for it. A fixable issue's
+        text has only a fix flow (hassfest), so an issue that is fixable only sometimes needs a second one."""
         if not self.entry_alive:  # nothing would ever delete an issue of a removed entry
             _LOGGER.debug("%s: entry is gone, issue %s not created", self.name, key)
             return
@@ -1194,7 +1201,7 @@ class ConfigStore:
             is_fixable=fixable,
             is_persistent=True,
             severity=ir.IssueSeverity.WARNING,
-            translation_key=key,
+            translation_key=text or key,
             translation_placeholders={"name": self.name, **placeholders},
         )
 

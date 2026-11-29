@@ -400,12 +400,15 @@
     },
     "calibration_not_carried": {
       "title": "{name}: the calibration was not carried over the flash",
-      "description": "The flash reset the sensor's temperature and humidity calibration (offsets) to the factory values, and the saved values could not be written back (for example because Home Assistant restarted and the sensor was out of reach for too long). The offsets were: temperature {temperature}, humidity {humidity}. Select Fix to write them back (the sensor must be in range), or set them with the temperature and humidity offset numbers (enable them on the sensor's device page first). Select Ignore to keep what the sensor has now; the saved offsets are then dropped. It clears when the offsets are written or set, or when a later flash carries the calibration.",
+      "description": "The flash reset the sensor's temperature and humidity calibration (offsets) to the factory values, and the saved values could not be written back (for example because Home Assistant restarted and the sensor was out of reach for too long). The offsets were: temperature {temperature}, humidity {humidity} (? means unknown). If you had calibrated this sensor, set them again with the temperature and humidity offset numbers (enable them on the sensor's device page first). It clears when an offset is set or a later flash carries the calibration."
+    },
+    "calibration_not_carried_fixable": {
+      "title": "{name}: the calibration was not carried over the flash",
       "fix_flow": {
         "step": {
           "confirm": {
             "title": "Write the saved calibration back",
-            "description": "The flash of {name} reset its temperature and humidity calibration. Select Submit to write the saved offsets back: temperature {temperature}, humidity {humidity}. To keep what the sensor has now, close this dialog and select Ignore on the repair; the saved offsets are then dropped."
+            "description": "The flash of {name} reset its temperature and humidity calibration (offsets) to the factory values, and the saved values could not be written back (for example because Home Assistant restarted and the sensor was out of reach for too long). The offsets were: temperature {temperature}, humidity {humidity}. Select Submit to write them back (the sensor must be in range). You can also set them with the temperature and humidity offset numbers. To keep what the sensor has now, close this dialog and select Ignore on the repair; the saved offsets are then dropped. The repair clears when the offsets are written or set, or when a later flash carries the calibration."
           }
         },
         "error": {
@@ -547,10 +550,18 @@
       "clock_drift": {
         "name": "Clock drift",
         "state_attributes": {
-          "measured_at": {"name": "Measured at"},
-          "window_hours": {"name": "Measurement window (hours)"},
-          "step_changed": {"name": "Tick step changed"},
-          "tick_step_delta": {"name": "Tick step delta"}
+          "measured_at": {
+            "name": "Measured at"
+          },
+          "window_hours": {
+            "name": "Measurement window (hours)"
+          },
+          "step_changed": {
+            "name": "Tick step changed"
+          },
+          "tick_step_delta": {
+            "name": "Tick step delta"
+          }
         }
       }
     }

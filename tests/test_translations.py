@@ -149,3 +149,12 @@ def test_common_ota_errors_have_a_text_of_their_own():
         assert err.translation_key == key and err.translation_placeholders == {"name": "ATC"}
     other = ota_error("ATC", OtaDeviceError("status 3"))
     assert other.translation_key == "sensor_error" and other.translation_placeholders["error"] == "status 3"
+
+
+def test_no_issue_text_has_both_a_description_and_a_fix_flow():
+    """hassfest rejects an issue text with a top-level description next to a fix_flow (exclusion group "fixable"). An issue
+    that is fixable only sometimes needs two texts (see ConfigStore._issue ``text``)."""
+    for path in ("strings.json", "translations/en.json", "translations/de.json"):
+        issues = json.loads((PKG / path).read_text(encoding="utf-8"))["issues"]
+        both = [key for key, text in issues.items() if "description" in text and "fix_flow" in text]
+        assert not both, (path, both)

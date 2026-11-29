@@ -400,12 +400,15 @@
     },
     "calibration_not_carried": {
       "title": "{name}: Die Kalibrierung wurde beim Flash nicht übernommen",
-      "description": "Der Flash hat die Temperatur- und Feuchte-Kalibrierung (Offsets) des Sensors auf die Werkswerte zurückgesetzt, und die gespeicherten Werte konnten nicht zurückgeschrieben werden (zum Beispiel, weil Home Assistant neu gestartet ist und der Sensor zu lange nicht erreichbar war). Die Offsets waren: Temperatur {temperature}, Feuchte {humidity}. Wähle „Beheben“, um sie zurückzuschreiben (der Sensor muss in Reichweite sein), oder stelle sie mit den Zahlen für Temperatur- und Feuchte-Offset ein (aktiviere sie vorher auf der Geräteseite des Sensors). Wähle „Ignorieren“, um zu behalten, was der Sensor jetzt hat; die gespeicherten Offsets werden dann verworfen. Die Meldung verschwindet, wenn die Offsets geschrieben oder gesetzt sind oder ein späterer Flash die Kalibrierung übernimmt.",
+      "description": "Der Flash hat die Temperatur- und Feuchte-Kalibrierung (Offsets) des Sensors auf die Werkswerte zurückgesetzt, und die gespeicherten Werte konnten nicht zurückgeschrieben werden (zum Beispiel, weil Home Assistant neu gestartet ist und der Sensor zu lange nicht erreichbar war). Die Offsets waren: Temperatur {temperature}, Feuchte {humidity} (? bedeutet unbekannt). Wenn du diesen Sensor kalibriert hattest, stelle sie mit den Zahlen für Temperatur- und Feuchte-Offset erneut ein (aktiviere sie vorher auf der Geräteseite des Sensors). Die Meldung verschwindet, wenn ein Offset gesetzt ist oder ein späterer Flash die Kalibrierung übernimmt."
+    },
+    "calibration_not_carried_fixable": {
+      "title": "{name}: Die Kalibrierung wurde beim Flash nicht übernommen",
       "fix_flow": {
         "step": {
           "confirm": {
             "title": "Gespeicherte Kalibrierung zurückschreiben",
-            "description": "Der Flash von {name} hat die Temperatur- und Feuchte-Kalibrierung zurückgesetzt. Wähle „Senden“, um die gespeicherten Offsets zurückzuschreiben: Temperatur {temperature}, Feuchte {humidity}. Um zu behalten, was der Sensor jetzt hat, schließe diesen Dialog und wähle in der Meldung „Ignorieren“; die gespeicherten Offsets werden dann verworfen."
+            "description": "Der Flash von {name} hat die Temperatur- und Feuchte-Kalibrierung (Offsets) auf die Werkswerte zurückgesetzt, und die gespeicherten Werte konnten nicht zurückgeschrieben werden (zum Beispiel, weil Home Assistant neu gestartet ist und der Sensor zu lange nicht erreichbar war). Die Offsets waren: Temperatur {temperature}, Feuchte {humidity}. Wähle „Senden“, um sie zurückzuschreiben (der Sensor muss in Reichweite sein). Du kannst sie auch mit den Zahlen für Temperatur- und Feuchte-Offset einstellen. Um zu behalten, was der Sensor jetzt hat, schließe diesen Dialog und wähle in der Meldung „Ignorieren“; die gespeicherten Offsets werden dann verworfen. Die Meldung verschwindet, wenn die Offsets geschrieben oder gesetzt sind oder ein späterer Flash die Kalibrierung übernimmt."
           }
         },
         "error": {
@@ -547,10 +550,18 @@
       "clock_drift": {
         "name": "Uhrabweichung",
         "state_attributes": {
-          "measured_at": {"name": "Gemessen um"},
-          "window_hours": {"name": "Messfenster (Stunden)"},
-          "step_changed": {"name": "Tick-Schritt geändert"},
-          "tick_step_delta": {"name": "Tick-Schritt-Delta"}
+          "measured_at": {
+            "name": "Gemessen um"
+          },
+          "window_hours": {
+            "name": "Messfenster (Stunden)"
+          },
+          "step_changed": {
+            "name": "Tick-Schritt geändert"
+          },
+          "tick_step_delta": {
+            "name": "Tick-Schritt-Delta"
+          }
         }
       }
     }
