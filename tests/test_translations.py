@@ -9,7 +9,14 @@ from custom_components.pvvx_ota import const  # noqa: E402 - also puts the packa
 
 PKG = Path(const.__file__).parent
 CALLS = {"ha_error", "validation_error", "not_ready"}
-FLASH_REASONS = ("timeout", "link_lost", "slow_link", "unverified")  # errors.flash_error builds "flash_failed_<reason>"
+FLASH_REASONS = (
+    "timeout",
+    "link_lost",
+    "slow_link",
+    "unverified",
+    "download",
+    "unloaded",
+)  # errors.flash_error builds "flash_failed_<reason>"
 SPECIAL = {  # texts whose key is built at run time, and the one PairConnectError builds itself
     "pair_connect_failed": {"proxy", "address"},
     **{f"flash_failed_{reason}": {"name"} for reason in FLASH_REASONS},
@@ -69,7 +76,10 @@ ISSUE_SPECIAL = {  # created outside Store._issue: key -> placeholders the call 
     "flash_failed": {"name", "error"},
     "pin_pairing_failed": {"name", "address", "flasher_url"},
     "pairing_package_outdated": {"proxy"},
-    **{f"flash_failed_{reason}": {"name"} for reason in (*FLASH_REASONS, "connect")},
+    **{
+        f"flash_failed_{reason}": {"name"} for reason in (*(r for r in FLASH_REASONS if r != "unloaded"), "connect")
+    },  # "unloaded" is an error only
+    "flash_failed_wrong_version": {"name", "found", "expected"},
 }
 
 

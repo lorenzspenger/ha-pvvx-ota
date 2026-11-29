@@ -53,7 +53,16 @@ async def check_without_answer(entity, session=None, **kwargs):
         patch("custom_components.pvvx_ota.update.asyncio.sleep", no_wait),
         patch.object(type(entity), "_async_read_device", side_effect=HomeAssistantError("out of range")),
     ):
-        await entity._async_verify_after_flash(session=session, **kwargs)
+        session = session or entity._store_cfg.open_session()
+        for name, value in kwargs.items():  # expected=..., unverified=...: what the flash left in its session
+            setattr(session, name, value)
+        await entity._async_verify_after_flash(session)
+
+
+async def verify_session(entity, expected, unverified, session):
+    """Run the check of ``session`` after it was told what its flash should have left."""
+    session.expected, session.unverified = expected, unverified
+    await entity._async_verify_after_flash(session)
 
 
 def same_side_sensor():
@@ -88,7 +97,7 @@ async def test_a_retry_after_an_unconfirmed_flash_is_refused_and_keeps_the_carry
         assert CONF_VERIFY_PENDING in entry.data
         # the check ends, the work after the flash is done with the carried key
         client.after_marker = "reboot"
-        await entity_of(hass)._async_verify_after_flash(0x59, True, session)
+        await verify_session(entity_of(hass), 0x59, True, session)
         assert client.bindkey == OLD_KEY and cfg.get(client.cfg, "adv_crypto") == 1
         assert issue(hass, entry, REPLACED) is None
     finally:
@@ -178,6 +187,7 @@ async def test_a_flash_waits_out_the_quiet_period_of_a_rebooting_sensor(
         async def fake_sleep(seconds, *args):
             if seconds > 1:
                 waits.append((round(seconds), hass.states.get(UPDATE).attributes["in_progress"]))
+                entry.runtime_data.quiet_until = 0.0  # the time that passed
                 return
             await real_sleep(seconds, *args)
 
@@ -241,7 +251,7 @@ async def test_an_old_check_cannot_clear_the_marker_or_touch_the_session_of_a_ne
         reads = len(client.writes)
         results, spy = spy_after_flash()
         with spy:
-            await entity_of(hass)._async_verify_after_flash(0x59, False, old)  # the old check finally runs
+            await verify_session(entity_of(hass), 0x59, False, old)  # the old check finally runs
         assert store.session is new and carried(store) == OLD_KEY
         assert entry.data[CONF_VERIFY_PENDING] == marker and marker["expected"] == 0x5A
         assert results == [] and len(client.writes) == reads
@@ -293,8 +303,8 @@ async def test_the_check_finding_the_old_version_raises_flash_failed_and_skips_t
             await hass.async_block_till_done()
         assert results == []  # no restore, no settings check
         found = failed_issue(hass)
-        assert found and found.translation_key == "flash_failed"
-        assert "V5.8 instead of V5.9" in found.translation_placeholders["error"]
+        assert found and found.translation_key == "flash_failed_wrong_version"
+        assert (found.translation_placeholders["found"], found.translation_placeholders["expected"]) == ("5.8", "5.9")
         assert "probably not applied" in caplog.text
         assert unconfirmed_issue(hass, entry) is None and CONF_VERIFY_PENDING not in entry.data
         assert entity_of(hass)._unconfirmed is None
@@ -419,7 +429,7 @@ async def test_a_read_showing_another_version_settles_an_unconfirmed_flash_as_fa
             await hass.async_block_till_done()
         assert results == [] and entity._unconfirmed is None and CONF_VERIFY_PENDING not in entry.data
         assert unconfirmed_issue(hass, entry) is None
-        assert "V5.8 instead of V5.9" in failed_issue(hass).translation_placeholders["error"]
+        assert failed_issue(hass).translation_key == "flash_failed_wrong_version"
     finally:
         [c.stop() for c in ctx]
 
@@ -480,7 +490,7 @@ async def test_a_pairing_error_in_the_check_keeps_the_unconfirmed_state(
         err.__cause__ = PairingRequiredError("pairing needed")
         results, spy = spy_after_flash()
         with spy, patch.object(type(entity), "_async_read_device", side_effect=err):
-            await entity._async_verify_after_flash(0x59, False, entry.runtime_data.session)
+            await verify_session(entity, 0x59, False, entry.runtime_data.session)
         assert results == []  # the check did not get an answer
         assert entity._unconfirmed == (0x59, False)
         assert entry.data[CONF_VERIFY_PENDING]["state"] == "unconfirmed"

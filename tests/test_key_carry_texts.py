@@ -49,11 +49,11 @@ async def test_the_key_is_kept_between_attempts_and_dropped_when_it_is_written(
         store = entry.runtime_data
         real, seen = store_mod.ConfigStore._session, []
 
-        def session(self):
+        def session(self, *args, **kwargs):
             seen.append(carried(store))  # what the session still carries when each attempt starts
             if len(seen) < 3:
                 raise OtaError("connect failed")
-            return real(self)
+            return real(self, *args, **kwargs)
 
         with patch.object(store_mod.ConfigStore, "_session", session):
             await entity._async_verify_after_flash()
@@ -74,7 +74,7 @@ async def test_the_write_back_gives_up_after_the_bounded_attempts_and_drops_the_
         store = entry.runtime_data
         calls = []
 
-        def session(self):
+        def session(self, *args, **kwargs):
             calls.append(1)
             raise OtaError("connect failed")
 

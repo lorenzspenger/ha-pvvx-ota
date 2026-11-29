@@ -58,6 +58,7 @@ async def test_unload_during_the_transfer_cancels_it_and_keeps_the_old_firmware(
         await asyncio.gather(install, return_exceptions=True)
 
         assert isinstance(install.exception(), HomeAssistantError)  # a flash error, not a crash
+        assert install.exception().translation_key == "flash_failed_unloaded"  # its own text, not the generic one
         assert "A" not in log  # nothing but the start was sent: no data, no end marker
         assert not get_shared(hass).lock.locked() and get_shared(hass).flashing_address is None
         assert store.session is None and session.stop_requested

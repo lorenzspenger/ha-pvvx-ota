@@ -157,9 +157,7 @@ async def test_another_flash_failure_keeps_the_generic_text_with_the_detail(
         [c.stop() for c in ctx]
 
 
-async def test_a_weak_signal_hint_keeps_the_english_detail_in_the_shown_text(
-    hass: HomeAssistant, enable_bluetooth, fast_batch
-):
+async def test_a_weak_signal_does_not_cost_the_translated_text(hass: HomeAssistant, enable_bluetooth, fast_batch):
     entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=HW0), hw=0)
     try:
         with (
@@ -170,10 +168,16 @@ async def test_a_weak_signal_hint_keeps_the_english_detail_in_the_shown_text(
                 return_value="weak signal: -80 dBm",
             ),
             patch("custom_components.pvvx_ota.flash_session.async_call_later"),
-            raises_key("flash_failed") as info,
+            raises_key("flash_failed_slow_link"),
         ):
             await flash(hass)
-        assert "weak signal: -80 dBm" in info.value.translation_placeholders["error"]
+        found = issue(hass)
+        assert found.translation_key == "flash_failed_slow_link" and found.translation_placeholders == {
+            "name": "ATC_000001"
+        }
+        assert (
+            "weak signal: -80 dBm" in entry.runtime_data.last_flash["result"]
+        )  # the hint stays in the record and the log
     finally:
         [c.stop() for c in ctx]
 

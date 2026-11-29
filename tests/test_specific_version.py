@@ -228,7 +228,9 @@ async def test_the_hardware_id_read_from_the_sensor_is_checked_again(hass: HomeA
     client = sensor_hw(14)
     entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0)
     try:
-        hass.data["entity_components"]["update"].get_entity(UPDATE)._hw_id = 0  # (the first read stored the real one)
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "hw_id": 0}
+        )  # (the first read stored the real one)
         catalog = Catalog(version=0x59, beta=None, images=("bin/ATC_v59.bin",) * 15)
         with (
             patch.object(FirmwareSource, "async_catalog", AsyncMock(return_value=catalog)),
@@ -247,7 +249,9 @@ async def test_a_sensor_without_a_known_board_cannot_get_a_specific_version(
 ):
     entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=HW0), hw=0)
     try:
-        hass.data["entity_components"]["update"].get_entity(UPDATE)._hw_id = 2  # "?" in the test catalog: no BLE image
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "hw_id": 2}
+        )  # "?" in the test catalog: no BLE image
         with raises_key("version_board_unknown", ServiceValidationError):
             await install(hass, "5.7")
     finally:
@@ -274,10 +278,9 @@ async def test_a_download_that_does_not_match_the_pin_is_never_flashed(
     try:
         with (
             patch.object(FirmwareSource, "_fetch", AsyncMock(return_value=image(900))),
-            raises_key("flash_failed") as info,
+            raises_key("flash_failed_download"),  # its own text; the technical detail is in the log
         ):
             await install(hass, "5.7")
-        assert "pinned checksum" in info.value.translation_placeholders["error"]
         assert not client.writes and not client.marker_sent
         assert entry.runtime_data.last_flash["result"].startswith("failed")
     finally:

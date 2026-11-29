@@ -35,7 +35,12 @@ class FlashSession:
             False  # the flash goes to an older version than the installed one: only exactly that version counts
         )
         self.inherited = False  # the carried key/coefficients come from an earlier, unconfirmed flash
-        self.state = "pending"  # "pending": the version check is outstanding; "unconfirmed": it ended without an answer
+        # "pending": the version check is outstanding; "unconfirmed": it ended without an answer; "settling": a read settled it
+        # and the after-flash work is running (a new flash is refused until it ends)
+        self.state = "pending"
+        self.prior_snapshot: dict[str, Any] | None = (
+            None  # the snapshot from before this flash (put back if it fails early)
+        )
         # the bindkey read before a flash across the 5.7/5.8 EEPROM rewrite: in memory only, for this flash, never stored
         self._carry_key: bytes | None = None
         # the sensor coefficients read before such a flash (memory only; the flash resets them to the factory values)
@@ -76,11 +81,12 @@ class FlashSession:
         coef, self._carry_calib = self._carry_calib, None
         return coef
 
-    def clear_carry(self) -> None:
+    def clear_carry(self, keep_persisted_calib: bool = False) -> None:
         self._carry_key = None
         self._carry_calib = None
         self.carry_active = False
-        self._store.drop_persisted_calib()
+        if not keep_persisted_calib:
+            self._store.drop_persisted_calib()
 
     # -- the persisted marker (entry data, no secrets) -------------------
     def write_marker(self) -> None:

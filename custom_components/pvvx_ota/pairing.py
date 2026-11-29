@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
@@ -18,6 +20,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.start import async_at_started
 from homeassistant.util import slugify
 
 from .const import (
@@ -47,6 +50,7 @@ class PairingProxy:
     service: str  # esphome.<service>
 
 
+VERSION_LABEL = "pvvx package version"  # the end of the original name of the proxy's version sensor
 _MAC_SUFFIX = re.compile(r"\s*\(([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\)\s*$")
 
 
@@ -120,7 +124,7 @@ def result_entity(hass: HomeAssistant, node: str) -> str | None:
 
 def version_entity(hass: HomeAssistant, node: str) -> str | None:
     """The "pvvx package version" text sensor of the proxy node, None if its package has none (older package)."""
-    return _node_entity(hass, node, "sensor", "pvvx package version")
+    return _node_entity(hass, node, "sensor", VERSION_LABEL)
 
 
 def _outdated_issue_id(node: str) -> str:
@@ -163,15 +167,9 @@ def check_package_version(hass: HomeAssistant, node: str) -> None:
     )
 
 
-@callback
-def async_watch_package_version(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """For an entry bonded through a proxy: judge that proxy's package version now and again whenever its version sensor
-    changes, so that the repair issue clears after the user updated the package (and appears if it is old), not only at the next
-    pairing. Does nothing while the proxy does not offer the sensor or is not reporting (no verdict then, same as a pairing).
-    The listener is dropped with the entry."""
-    source = entry.data.get(CONF_BONDED_SCANNER)
-    if not entry.data.get(CONF_PIN_BONDED) or not source:
-        return
+def _install_version_watch(hass: HomeAssistant, entry: ConfigEntry, source: str) -> bool:
+    """Judge the bonded proxy's package version now and install the listener of its version sensor, dropped with the entry.
+    False while the proxy is not among the scanners yet or does not offer the sensor."""
     scanner = next(
         (
             s
@@ -181,11 +179,11 @@ def async_watch_package_version(hass: HomeAssistant, entry: ConfigEntry) -> None
         None,
     )
     if scanner is None or not getattr(scanner, "name", None):
-        return
+        return False
     node = node_name(str(scanner.name))
     entity_id = version_entity(hass, node)
     if entity_id is None:
-        return
+        return False
 
     @callback
     def _changed(_event: Event[EventStateChangedData]) -> None:
@@ -193,6 +191,53 @@ def async_watch_package_version(hass: HomeAssistant, entry: ConfigEntry) -> None
 
     entry.async_on_unload(async_track_state_change_event(hass, [entity_id], _changed))
     check_package_version(hass, node)
+    return True
+
+
+@callback
+def async_watch_package_version(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """For an entry bonded through a proxy: judge that proxy's package version now and again whenever its version sensor
+    changes, so that the repair issue clears after the user updated the package (and appears if it is old), not only at the next
+    pairing. While the proxy is not among the scanners yet (Home Assistant is starting) or does not offer the sensor yet, no
+    verdict is made (same as a pairing); the watch is tried again when Home Assistant has started and whenever a package version
+    sensor is added. The listeners are dropped with the entry."""
+    source = entry.data.get(CONF_BONDED_SCANNER)
+    if not entry.data.get(CONF_PIN_BONDED) or not source:
+        return
+    if _install_version_watch(hass, entry, str(source)):
+        return
+    unsubs: list[Callable[[], None]] = []
+    installed = False
+
+    def _stop_retrying() -> None:
+        while unsubs:
+            unsubs.pop()()
+
+    @callback
+    def _retry(*_args: object) -> None:
+        nonlocal installed
+        if installed:
+            return
+        if _install_version_watch(hass, entry, str(source)):
+            installed = True
+            _stop_retrying()
+
+    @callback
+    def _entity_added(event: Event[Any]) -> None:
+        if event.data.get("action") != "create":
+            return
+        added = er.async_get(hass).async_get(str(event.data.get("entity_id", "")))
+        if (
+            added is not None
+            and added.domain == "sensor"
+            and (added.original_name or "").lower().endswith(VERSION_LABEL)
+        ):
+            _retry()
+
+    if (unsub_start := async_at_started(hass, _retry)) is not None:
+        unsubs.append(unsub_start)
+    unsubs.append(hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _entity_added))
+    entry.async_on_unload(_stop_retrying)
 
 
 async def _wait_until_idle(hass: HomeAssistant, entity_id: str) -> None:

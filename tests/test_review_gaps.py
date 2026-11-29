@@ -99,11 +99,11 @@ async def test_a_failed_connect_of_the_key_write_back_is_retried(hass: HomeAssis
         real = ConfigStore._session
         calls: list[int] = []
 
-        def session(self):
+        def session(self, *args, **kwargs):
             calls.append(1)
             if len(calls) == 1:
                 raise OtaError("connect failed")  # the write-back's first connection
-            return real(self)
+            return real(self, *args, **kwargs)
 
         with patch.object(ConfigStore, "_session", session):
             await entity._async_verify_after_flash()

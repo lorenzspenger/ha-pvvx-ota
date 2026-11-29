@@ -202,6 +202,15 @@
     "flash_failed_unverified": {
       "message": "Das Flashen von {name} endete ohne klares Ergebnis: Die Firmware wurde möglicherweise übernommen, möglicherweise nicht. Die Version wird in Kürze erneut gelesen; die Meldung „Flash wurde möglicherweise nicht übernommen“ zeigt das Ergebnis."
     },
+    "flash_failed_download": {
+      "message": "Flashen von {name} fehlgeschlagen: Die Firmware-Liste oder das Firmware-Image konnte nicht geladen werden oder hat die Prüfungen nicht bestanden. Es wurde nichts an den Sensor gesendet; siehe Protokoll und versuche es später erneut."
+    },
+    "flash_failed_unloaded": {
+      "message": "Das Flashen von {name} wurde abgebrochen: Die Integration wurde vor der Ende-Markierung entladen. Der Sensor behält seine alte Firmware; versuche es erneut."
+    },
+    "calibration_not_written": {
+      "message": "Der Sensor hat die gespeicherte Kalibrierung von {name} nicht übernommen. Prüfe, ob er in Reichweite ist, und versuche es erneut."
+    },
     "pin_needs_confirmation": {
       "message": "Abgelehnt: Mit gesetzter PIN können sich Home Assistant und seine Proxys nicht mehr mit dem Sensor verbinden, solange kein Proxy eine Kopplung für ihn hält; TelinkMiFlasher kann die PIN entfernen. Rufe die Aktion mit confirm: true erneut auf, wenn du das wirklich willst."
     },
@@ -369,6 +378,14 @@
       "title": "{name}: Firmware-Update fehlgeschlagen",
       "description": "Home Assistant konnte sich für den letzten Firmware-Vorgang nicht mit dem Sensor verbinden, es wurde also nichts gesendet und der Sensor behält seine alte Firmware. pvvx-Sensoren sind nur zeitweise verbindbar; prüfe, ob ein Bluetooth-Proxy den Sensor hört, und versuche es erneut. Die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
     },
+    "flash_failed_download": {
+      "title": "{name}: Firmware-Update fehlgeschlagen",
+      "description": "Die Firmware-Liste oder das Firmware-Image für den letzten Firmware-Vorgang konnte nicht geladen werden oder hat die Prüfungen nicht bestanden. Es wurde nichts gesendet und der Sensor behält seine alte Firmware. Prüfe die Internetverbindung von Home Assistant und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+    },
+    "flash_failed_wrong_version": {
+      "title": "{name}: Firmware-Update fehlgeschlagen",
+      "description": "Nach dem letzten Flash meldet der Sensor V{found} statt V{expected}; die neue Firmware wurde also wahrscheinlich nicht übernommen, und der Sensor läuft mit dem, was er meldet. Versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+    },
     "firmware_unverified": {
       "title": "{name}: Firmware nicht geprüft",
       "description": "{name} läuft mit der Firmware V{version}, die diese Integration nicht geprüft hat. Verschlüsselung und Einstellungen wurden nach dem Flash weder wiederhergestellt noch geprüft, und die Einstellungs-Entitäten sind nicht verfügbar. Prüfe den BTHome-Eintrag (Verschlüsselung) und die Einstellungen mit einem anderen Werkzeug, oder flashe eine geprüfte Version (zum Beispiel mit update.install und version). Dieses Problem verschwindet von selbst, sobald der Sensor eine geprüfte Version nutzt."
@@ -383,7 +400,21 @@
     },
     "calibration_not_carried": {
       "title": "{name}: Die Kalibrierung wurde beim Flash nicht übernommen",
-      "description": "Der Flash hat die Temperatur- und Feuchte-Kalibrierung (Offsets) des Sensors auf die Werkswerte zurückgesetzt, und die gespeicherten Werte konnten nicht zurückgeschrieben werden (zum Beispiel, weil Home Assistant neu gestartet ist und der Sensor zu lange nicht erreichbar war). Stellen Sie die Offsets mit den Zahlen für Temperatur- und Feuchte-Offset erneut ein, wenn Sie diesen Sensor kalibriert hatten. Die Meldung verschwindet, wenn Sie einen Offset setzen oder ein späterer Flash die Kalibrierung übernimmt."
+      "description": "Der Flash hat die Temperatur- und Feuchte-Kalibrierung (Offsets) des Sensors auf die Werkswerte zurückgesetzt, und die gespeicherten Werte konnten nicht zurückgeschrieben werden (zum Beispiel, weil Home Assistant neu gestartet ist und der Sensor zu lange nicht erreichbar war). Die Offsets waren: Temperatur {temperature}, Feuchte {humidity}. Wähle „Beheben“, um sie zurückzuschreiben (der Sensor muss in Reichweite sein), oder stelle sie mit den Zahlen für Temperatur- und Feuchte-Offset ein (aktiviere sie vorher auf der Geräteseite des Sensors). Wähle „Ignorieren“, um zu behalten, was der Sensor jetzt hat; die gespeicherten Offsets werden dann verworfen. Die Meldung verschwindet, wenn die Offsets geschrieben oder gesetzt sind oder ein späterer Flash die Kalibrierung übernimmt.",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Gespeicherte Kalibrierung zurückschreiben",
+            "description": "Der Flash von {name} hat die Temperatur- und Feuchte-Kalibrierung zurückgesetzt. Wähle „Senden“, um die gespeicherten Offsets zurückzuschreiben: Temperatur {temperature}, Feuchte {humidity}. Wähle stattdessen „Ignorieren“, um zu behalten, was der Sensor jetzt hat; die gespeicherten Offsets werden dann verworfen."
+          }
+        },
+        "error": {
+          "write_failed": "Der Sensor hat die Kalibrierung nicht übernommen. Prüfe, ob er in Reichweite ist, und versuche es erneut."
+        },
+        "abort": {
+          "cannot_restore": "Es gibt keine gespeicherte Kalibrierung zum Schreiben, oder der Sensor ist gerade nicht eingerichtet."
+        }
+      }
     }
   },
   "entity": {

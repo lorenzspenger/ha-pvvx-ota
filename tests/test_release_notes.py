@@ -193,7 +193,8 @@ async def test_up_to_date_sensor_gets_its_own_notes_not_the_fallback(hass: HomeA
         assert entity.release_summary.startswith("Fixed an error during the initial OTA download")
         notes = await entity.async_release_notes()
         assert "V5.9" in notes and "installed, current" in notes and "No release notes were found" not in notes
-        entity._version = None  # unknown installed version: not "current", the offered version's notes are shown
+        hass.config_entries.async_update_entry(entity._entry, data={**entity._entry.data, "installed_version": None})
+        # unknown installed version: not "current", the offered version's notes are shown
         assert not entity._is_current(entity._target()) and "V5.9" in await entity.async_release_notes()
     finally:
         [c.stop() for c in ctx]

@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError, ServiceValidationError
 
 from .const import DOMAIN
-from .ota import NotPvvxError, OtaLinkLost, OtaSlowLink, OtaTimeout, OtaUnverified
+from .ota import FirmwareFetchError, NotPvvxError, OtaLinkLost, OtaSlowLink, OtaTimeout, OtaUnverified
 
 
 def _placeholders(values: dict[str, object]) -> dict[str, str]:
@@ -57,6 +57,8 @@ def flash_reason(err: Exception) -> str | None:
         return "link_lost"
     if isinstance(err, OtaSlowLink):
         return "slow_link"
+    if isinstance(err, FirmwareFetchError):
+        return "download"
     return None
 
 

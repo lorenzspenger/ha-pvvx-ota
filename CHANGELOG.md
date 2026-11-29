@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A flash that fails early no longer loses what it took over from an unconfirmed flash.** If a second flash over a *flash may not have been applied* one stops before the end marker (download, connection, transfer), the encryption key and the calibration it carries stay, the earlier flash stays unconfirmed, and the next successful read still writes them back. After a Home Assistant restart a flash over an unconfirmed one keeps the saved calibration and carries it on.
+- **A flash that fails before the end marker leaves your settings snapshot as it was** (a snapshot still waiting for Restore stays; without one the new snapshot is settled), so *Restore settings from before the last flash or reset* is not offered for settings you change later. A flash that did not change the firmware settles its snapshot too.
+- **The key and calibration write-back after a flash waits while another sensor is being flashed** instead of using up its attempts.
+- **The check of the pairing package version on a proxy starts also when the proxy connects after Home Assistant has started** or its version sensor is added later.
+- **A flash cannot start while the work after a settled flash is still running** (key, calibration and settings write-back).
+- **Waiting for a rebooting sensor before a flash no longer blocks the other sensors.** The clock offset and the drift measurement use the same moment.
+- **The repair *the calibration was not carried over the flash* shows the lost offsets and can write them back** (*Fix*). They are kept until written, set by hand or ignored.
+- **Translated flash errors also when the signal is weak;** the signal strength stays in the log. A failed download or firmware list, a version that does not match after the flash and a flash stopped by unloading have their own texts (English and German).
+- **The restore button is not left available when the only difference is the encryption flag that *Switch BTHome encryption back on after a flash* leaves off.**
+
 - **The post-flash work across firmware 5.7/5.8 uses one connection** after the version read, instead of up to four: key, encryption flag, calibration and settings are written in it and the clock is set last. What a connection could not finish is retried (up to three connections).
 - **The encryption key carried over a flash across 5.7/5.8 is written back also when *Switch BTHome encryption back on after a flash* is off;** the option now decides only about the encryption flag. The option's description says so (English and German).
 - **The calibration carried over a flash across 5.7/5.8 survives a Home Assistant restart in the window** and is written back after it. If it cannot be written, the new repair issue *the calibration was not carried over the flash* is raised instead of an INFO line in the log.
