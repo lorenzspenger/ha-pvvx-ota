@@ -17,6 +17,7 @@ from custom_components.pvvx_ota import config as cfg
 from custom_components.pvvx_ota.const import (
     CONF_AUTO_RESTORE_ENCRYPTION,
     CONF_CARRY_CALIB,
+    CONF_LOST_CALIB,
     CONF_VERIFY_PENDING,
     VERIFY_PENDING_MAX_AGE,
 )
@@ -271,9 +272,11 @@ async def test_coefficients_that_cannot_be_written_after_a_restart_raise_a_repai
         fail_coef_commands(monkeypatch, {"on": True})
         await run_resumed(hass, entry, resumed)
         found = issue(hass, entry, NOT_CARRIED)
-        assert found and not found.is_fixable and found.translation_key == NOT_CARRIED
+        assert found and found.is_fixable and found.translation_key == NOT_CARRIED  # Submit writes the saved offsets
+        assert found.translation_placeholders["temperature"] and found.translation_placeholders["humidity"]
         assert client.coef == client.default_coef
         assert CONF_CARRY_CALIB not in entry.data  # given up: removed
+        assert entry.data[CONF_LOST_CALIB]  # ... but the offsets stay until written or dismissed
         assert "calibration could not be carried" in caplog.text
     finally:
         [c.stop() for c in ctx]
@@ -407,7 +410,7 @@ async def test_a_refused_link_for_every_attempt_is_reported_once(
         store = entry.runtime_data
         state = {"n": 0}
 
-        def broken():
+        def broken(wait_for_flash=False):
             state["n"] += 1
             raise OtaError("link refused")
 

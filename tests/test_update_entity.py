@@ -93,8 +93,8 @@ async def test_poll_reports_catalog_and_connection_problems(setup, caplog):
         pytest.raises(HomeAssistantError, match="no answer"),
     ):
         await entity._async_read_device()
-    with raises_key("unrecognised_reply"):
-        entity._store(None, None)
+    with patch.object(upd, "read_cfg_raw", return_value=b"\x00" * 12), raises_key("unrecognised_reply"):
+        await entity._async_read_device()
 
 
 async def test_flash_file_reports_an_unreadable_file(setup, tmp_path):
@@ -358,11 +358,12 @@ async def test_a_failed_flash_names_the_weak_signal_and_a_slow_link_is_a_normal_
             return_value=Catalog(version=89, beta=None, images=("bin/ATC_v59.bin",) * 32),
         ),
         patch.object(FirmwareSource, "async_download", return_value=b"x"),
-        pytest.raises(HomeAssistantError, match="link too slow .*weak signal: -80 dBm via proxy-3"),
+        pytest.raises(HomeAssistantError) as raised,
     ):
         await entity.async_flash_latest()
-    assert "weak signal: -80 dBm" in caplog.text  # warned before the transfer
-    assert "failed" in str(entity._store_cfg.last_flash["result"])
+    assert raised.value.translation_key == "flash_failed_slow_link"  # translated, whatever the signal
+    assert "weak signal: -80 dBm" in caplog.text  # warned before the transfer, and named in the log of the failure
+    assert "weak signal: -80 dBm via proxy-3" in str(entity._store_cfg.last_flash["result"])
 
 
 # -- a lost bond is never an unhandled exception ------------------------------------------------------

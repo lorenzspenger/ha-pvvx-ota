@@ -388,7 +388,7 @@ async def test_reading_the_new_version_after_an_unverified_flash_clears_the_issu
         assert reg.async_get_issue(DOMAIN, ISSUE)
         entity = hass.data["entity_components"]["update"].get_entity("update.atc_000001")
         client.after_marker = "reboot"
-        await entity._async_verify_after_flash(expected=0x59, unverified=True)  # the sensor answers with V5.9
+        await verify_as(entity, 0x59, True)  # the sensor answers with V5.9
         assert reg.async_get_issue(DOMAIN, ISSUE) is None
     finally:
         [c.stop() for c in ctx]
@@ -402,7 +402,7 @@ async def test_a_version_that_is_not_the_new_one_leaves_the_issue(hass: HomeAssi
         with timer, pytest.raises(HomeAssistantError):
             await flash(hass)
         entity = hass.data["entity_components"]["update"].get_entity("update.atc_000001")
-        await entity._async_verify_after_flash(expected=0x60, unverified=True)  # still the old version
+        await verify_as(entity, 0x60, True)  # still the old version
         assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)
     finally:
         [c.stop() for c in ctx]
@@ -536,6 +536,20 @@ async def test_an_unconfirmed_flash_is_logged_as_not_confirmed(
         [c.stop() for c in ctx]
 
 
+async def verify_as(entity, expected, unverified=False):
+    """The post-flash check of a flash that should have left ``expected`` (the session of the flash, or a new one)."""
+    session = entity._store_cfg.open_session()
+    session.expected, session.unverified = expected, unverified
+    await entity._async_verify_after_flash(session)
+
+
+def read_version(entity, version):
+    """A successful read that shows this version (the block the store records, as a poll or the refresh button would)."""
+    raw = bytearray(entity._store_cfg.raw or HW0)
+    raw[1] = version
+    entity._store_cfg.set_raw(bytes(raw))
+
+
 async def _unconfirmed_entity(hass, client, expected, version=0x59):
     """A loaded entry whose post-flash check for ``expected`` found no answer: the unconfirmed issue is up."""
     entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=version)
@@ -548,7 +562,7 @@ async def _unconfirmed_entity(hass, client, expected, version=0x59):
         patch("custom_components.pvvx_ota.update.asyncio.sleep", no_wait),
         patch.object(type(entity), "_async_read_device", side_effect=HomeAssistantError("out of range")),
     ):
-        await entity._async_verify_after_flash(expected)
+        await verify_as(entity, expected)
     assert ir.async_get(hass).async_get_issue(DOMAIN, UNCONFIRMED.format(entry.entry_id))
     return entry, entity, ctx
 
@@ -561,7 +575,7 @@ async def test_unconfirmed_flash_of_the_same_version_clears_when_a_read_shows_it
     entry, entity, ctx = await _unconfirmed_entity(hass, client, expected=HW0[1])
     try:
         assert entity._version == HW0[1]  # nothing changed
-        entity._store(HW0[1], 0)  # a later successful read, same version
+        read_version(entity, HW0[1])  # a later successful read, same version
         assert ir.async_get(hass).async_get_issue(DOMAIN, UNCONFIRMED.format(entry.entry_id)) is None
     finally:
         [c.stop() for c in ctx]
@@ -573,7 +587,7 @@ async def test_unconfirmed_flash_to_a_newer_version_clears_on_any_read_at_or_abo
     entry, entity, ctx = await _unconfirmed_entity(hass, FakeClient(cfg=HW0), expected=HW0[1] + 1)
     try:
         reg = ir.async_get(hass)
-        entity._store(HW0[1] + 2, 0)  # newer than expected
+        read_version(entity, HW0[1] + 2)  # newer than expected
         assert reg.async_get_issue(DOMAIN, UNCONFIRMED.format(entry.entry_id)) is None
         assert reg.async_get_issue(DOMAIN, ISSUE) is None  # settled as done
     finally:
@@ -587,7 +601,7 @@ async def test_unconfirmed_flash_to_an_older_version_needs_that_exact_version(
     entry, entity, ctx = await _unconfirmed_entity(hass, FakeClient(cfg=HW0), expected=older)
     try:
         reg = ir.async_get(hass)
-        entity._store(older, 0)
+        read_version(entity, older)
         assert reg.async_get_issue(DOMAIN, UNCONFIRMED.format(entry.entry_id)) is None
         assert reg.async_get_issue(DOMAIN, ISSUE) is None  # exactly the older version: done
     finally:

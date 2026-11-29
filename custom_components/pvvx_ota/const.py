@@ -28,6 +28,7 @@ CONF_VERIFY_PENDING = (
 CONF_CARRY_CALIB = (
     "carry_calib"  # entry data while a flash across the 5.7/5.8 boundary carries the sensor coefficients (not secret)
 )
+CONF_LOST_CALIB = "lost_calib"  # entry data while the repair issue "calibration not carried" is open: the coefficients to write back (not secret)
 VERIFY_PENDING_MAX_AGE = (
     2 * 3600
 )  # seconds after which a verify_pending marker (a restart long after a flash) is ignored and dropped

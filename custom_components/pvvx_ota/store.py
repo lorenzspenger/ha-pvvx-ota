@@ -9,7 +9,7 @@ import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -36,6 +36,7 @@ from .const import (
     CONF_CALIB_KNOWN,
     CONF_CARRY_CALIB,
     CONF_HW_ID,
+    CONF_LOST_CALIB,
     CONF_PIN,
     CONF_PIN_BONDED,
     CONF_SNAPSHOT,
@@ -103,7 +104,7 @@ async def write_key_checked(
 class _CarryWork:
     """What the post-flash work across the 5.7/5.8 boundary still has to do; it survives retries of the connection."""
 
-    key: bytes | None  # the carried key (memory only), None: nothing to carry
+    key: bytes | None = field(repr=False)  # the carried key (memory only), None: nothing to carry; never in the repr
     flag: bool  # switch encryption on after the key (the option); the key is written either way
     calib: calibmod.Coef | None
     changes: dict[str, int]
@@ -277,15 +278,23 @@ class ConfigStore:
     def async_watch_issues(self) -> Callable[[], None]:
         """Ignoring one of the settings repairs means "keep the current settings": the snapshot is settled."""
         mine = {f"{key}_{self.entry.entry_id}" for key in ("reset_defaults", "settings_differ_after_flash")}
+        calibration = f"calibration_not_carried_{self.entry.entry_id}"
 
         @callback
         def updated(event: Event[Any]) -> None:
             data = event.data
-            if data.get("domain") != DOMAIN or data.get("issue_id") not in mine or data.get("action") != "update":
+            if (
+                data.get("domain") != DOMAIN
+                or data.get("issue_id") not in (*mine, calibration)
+                or data.get("action") != "update"
+            ):
                 return
             issue = ir.async_get(self.hass).async_get_issue(DOMAIN, data["issue_id"])
             if issue is not None and issue.dismissed_version is not None:
-                self._settle()
+                if data["issue_id"] == calibration:
+                    self.clear_calibration_issue()  # ignored: the saved offsets are dropped (the issue stays out of sight)
+                else:
+                    self._settle()
 
         return self.hass.bus.async_listen(ir.EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED, updated)
 
@@ -428,7 +437,9 @@ class ConfigStore:
         carried = (
             None if old is None else (old.carry_key, old.carry_calib, old.carry_active)
         )  # read before end_session clears them
-        self.end_session()
+        prior_snapshot = self.snapshot  # what a flash that fails before the end marker puts back
+        persisted = calibmod.load(self.entry.data.get(CONF_CARRY_CALIB)) if inherit else None
+        self.end_session(keep_persisted_calib=inherit)
         if inherit and self.snapshot:
             self._set_snapshot_flags(
                 settled=False, compared=False
@@ -436,17 +447,35 @@ class ConfigStore:
         else:
             self.take_snapshot()
         session = self.session = FlashSession(self)
-        if carried is not None and (carried[0] is not None or carried[1] is not None or carried[2]):
-            key, calib, active = carried
-            if key is not None:
-                session.set_carry_key(key)
-            if calib is not None:
-                session.set_carry_calib(calib)
-            session.carry_active = active
-            session.inherited = True
+        session.prior_snapshot = prior_snapshot
+        key, calib, active = carried if carried is not None else (None, None, False)
+        if inherit and calib is None:
+            calib = persisted  # after a restart the coefficients are in the entry data only
+        if key is not None:
+            session.set_carry_key(key)
+        if calib is not None:
+            session.set_carry_calib(calib)
+        session.carry_active = active
+        session.inherited = inherit and (key is not None or calib is not None or active)
         session.transfer_task = asyncio.current_task()
         session.transferring = True
         return session
+
+    def rollback_snapshot(self, session: FlashSession) -> None:
+        """A flash ended before the end marker: the sensor still has the settings the snapshot of that flash holds, so there is
+        nothing to compare or restore. The snapshot from before the flash is put back (one that was still waiting for Restore
+        stays so); without an earlier one the new snapshot is settled."""
+        if not self.entry_alive:
+            return
+        prior = session.prior_snapshot
+        if prior is None:
+            self._settle()
+        elif self.snapshot != prior:
+            self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_SNAPSHOT: prior})
+
+    def settle_failed_flash(self) -> None:
+        """The check found the old version: the image was not applied, so the snapshot of that flash has nothing to compare."""
+        self._settle()
 
     def open_session(self, expected: int | None = None, unverified: bool = False) -> FlashSession:
         """The session of a post-flash check that starts without a flash of this run (setup after a restart)."""
@@ -454,9 +483,10 @@ class ConfigStore:
             self.session = FlashSession(self, expected, unverified)
         return self.session
 
-    def end_session(self, session: FlashSession | None = None) -> None:
+    def end_session(self, session: FlashSession | None = None, keep_persisted_calib: bool = False) -> None:
         """The flash or its check is over: stop its timer and drop everything it held (``session``: only if it is still the
-        current one, a newer flash may have replaced it)."""
+        current one, a newer flash may have replaced it). ``keep_persisted_calib``: a newer flash takes the coefficients in the
+        entry data over, they are not dropped here."""
         current = self.session
         if current is None or (session is not None and session is not current):
             return
@@ -464,7 +494,7 @@ class ConfigStore:
         task = current.verify_task
         if task is not None and not task.done() and task is not asyncio.current_task():
             task.cancel()  # a check that is still running must not work on, or clear the marker of, a newer flash
-        current.clear_carry()
+        current.clear_carry(keep_persisted_calib)
         self.session = None
 
     def clear_verify_marker(self) -> None:
@@ -500,11 +530,54 @@ class ConfigStore:
             data = {k: v for k, v in self.entry.data.items() if k != CONF_CARRY_CALIB}
             self.hass.config_entries.async_update_entry(self.entry, data=data)
 
-    def calibration_not_carried(self) -> None:
-        """The coefficients kept for the boundary were never written (the window is over): a repair issue, then they are dropped."""
+    def calibration_not_carried(self, coef: calibmod.Coef | None = None, writable: bool = True) -> None:
+        """The coefficients kept for the boundary were never written (the window is over): a repair issue that names the lost
+        offsets. While the sensor can take them (``writable``) the issue is fixable: Submit writes them, and they stay in the
+        entry (not secret) until that worked, an offset is set by hand or the issue is ignored."""
         _LOGGER.warning("%s: the calibration could not be carried over the flash", self.name)
-        self._issue("calibration_not_carried")
+        coef = coef or calibmod.load(self.entry.data.get(CONF_CARRY_CALIB))
         self.drop_persisted_calib()
+        if coef is None:
+            self._issue("calibration_not_carried", temperature="?", humidity="?")
+            return
+        keep = writable and self.entry_alive
+        if keep and self.entry.data.get(CONF_LOST_CALIB) != calibmod.dump(coef):
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, CONF_LOST_CALIB: calibmod.dump(coef)}
+            )
+        self._issue("calibration_not_carried", fixable=keep, **self.lost_offsets(coef))
+
+    @staticmethod
+    def lost_offsets(coef: calibmod.Coef) -> dict[str, str]:
+        """The lost offsets as the numbers of the offset entities (a chip type without a factory table: unknown)."""
+        if coef.temp_offset is None or coef.humi_offset is None:
+            return {"temperature": "?", "humidity": "?"}
+        return {"temperature": f"{coef.temp_offset:+.2f}", "humidity": f"{coef.humi_offset:+.2f}"}
+
+    @property
+    def lost_calibration(self) -> calibmod.Coef | None:
+        return calibmod.load(self.entry.data.get(CONF_LOST_CALIB))
+
+    def clear_calibration_issue(self) -> None:
+        """The offsets are on the sensor again (written back, carried by a later flash or set by hand), or the user keeps what
+        the sensor has: the issue goes and the saved coefficients with it."""
+        self._clear_issue("calibration_not_carried")
+        if self.entry_alive and CONF_LOST_CALIB in self.entry.data:
+            data = {k: v for k, v in self.entry.data.items() if k != CONF_LOST_CALIB}
+            self.hass.config_entries.async_update_entry(self.entry, data=data)
+
+    async def async_write_lost_calibration(self) -> None:
+        """The repair flow: write the saved coefficients back (same checks as after a flash: chip type, the sensor's reply)."""
+        coef = self.lost_calibration
+        if coef is None:
+            raise ha_error("nothing_to_restore")
+        work = _CarryWork(key=None, flag=False, calib=coef, changes={})
+        async with self._session() as client:
+            cfgmod.require_verified(await read_cfg_raw(client))
+            await self._carry_calib_step(client, coef, work)
+        if not work.calib_done:
+            raise ha_error("calibration_not_written", name=self.name)
+        self.clear_calibration_issue()
 
     def forget_pending_key(self) -> None:
         """The flash did not change the firmware: nobody needs to carry a key any more."""
@@ -603,8 +676,12 @@ class ConfigStore:
         reports the last-set time only when the sensor was restarted or never set, when it is more than AUTO_SET_THRESHOLD
         off, or right after the tick step was corrected (the drift measurement needs long windows between sets); on other
         boards when it is more than AUTO_TOLERANCE off. Returns whether a write happened. Raises OtaError/ClockError."""
-        read_at = clockmod.local_epoch(dt_util.now())  # the host time of the read: the reference for the measurement
+        sent = dt_util.utcnow()
         reading = clockmod.parse(await send_command(client, b"\x23", 0x23, timeout=CLOCK_TIMEOUT))
+        # the host time of the reading: the middle of request and reply is the closest to the moment the sensor read its clock.
+        # It is the one reference for the offset and for the drift measurement (a set below uses a fresh time)
+        read_time = sent + (dt_util.utcnow() - sent) / 2
+        read_at = clockmod.local_epoch(dt_util.as_local(read_time))
         before = reading.current
         diff = before - read_at
         last_text = self._fmt_last_set(reading.last_set)
@@ -616,7 +693,7 @@ class ConfigStore:
             "offset_s": diff,
         }
         _LOGGER.debug("%s: clock read: sensor time %s, last set %s, offset %s s", self.name, before, last_text, diff)
-        retuned = self.auto_clock_sync and await self.drift.check(client, reading, read_at, dt_util.utcnow(), self.name)
+        retuned = self.auto_clock_sync and await self.drift.check(client, reading, read_time, self.name)
         if reading.last_set is None:
             due = abs(diff) > clockmod.AUTO_TOLERANCE
         else:
@@ -929,10 +1006,9 @@ class ConfigStore:
                 self._issue("encryption_key_replaced")
         if calib is not None:
             if work.calib_done:
-                self._clear_issue("calibration_not_carried")
+                self.clear_calibration_issue()
             else:
-                _LOGGER.warning("%s: the calibration could not be carried over the flash", self.name)
-                self._issue("calibration_not_carried")
+                self.calibration_not_carried(calib, writable=not work.calib_lost)
         if not work.settings_done:
             _LOGGER.warning("%s: settings could not be carried over the flash", self.name)
         if self._matches_snapshot(self.raw):
@@ -954,7 +1030,7 @@ class ConfigStore:
         does not stop the next one. Never raises, never logs the key."""
         raw: bytes | None = None
         try:
-            async with self._session() as client:
+            async with self._session(wait_for_flash=True) as client:
                 raw = await read_cfg_raw(client)
                 if work.key is not None and not work.key_done:
                     raw = await self._carry_key_step(client, raw, work)
@@ -1057,10 +1133,20 @@ class ConfigStore:
         raw = self.raw
         if raw is None or not cfgmod.is_verified(raw):
             return
-        if self.can_restore:
+        if self.can_restore and not self._nothing_to_ignore():
             self._set_snapshot_flags(compared=True)
         else:
             self._settle()
+
+    def _nothing_to_ignore(self) -> bool:
+        """The only difference is the encryption flag, which the option "switch encryption back on after a flash" leaves off on
+        purpose, and no repair issue is open: nothing would ever settle the snapshot, and Restore would stay available."""
+        return (
+            not self._fields_differ()
+            and not self.entry.options.get(CONF_AUTO_RESTORE_ENCRYPTION, True)
+            and not self._issue_open("settings_differ_after_flash")
+            and not self._issue_open("reset_defaults")
+        )
 
     async def _restore_encryption(self, snap: dict[str, Any], clock: bool = False) -> None:
         """If encryption was on in the snapshot (before a flash or a reset) and is off now, switch it on again WITHOUT writing a key: the key stays
@@ -1112,9 +1198,10 @@ class ConfigStore:
             translation_placeholders={"name": self.name, **placeholders},
         )
 
-    def flash_failed(self, err: str, reason: str | None = None) -> None:
+    def flash_failed(self, err: str, reason: str | None = None, **placeholders: str) -> None:
         """One repair issue per sensor (id = MAC); a repeated failure updates it, the next success clears it. ``reason``
-        (timeout, link_lost, slow_link, unverified, connect) selects a fully translated text; without it ``err`` is shown."""
+        (timeout, link_lost, slow_link, unverified, connect, download, wrong_version) selects a fully translated text, with
+        ``placeholders`` besides the name; without it ``err`` is shown."""
         ir.async_create_issue(
             self.hass,
             DOMAIN,
@@ -1123,13 +1210,25 @@ class ConfigStore:
             is_persistent=True,
             severity=ir.IssueSeverity.WARNING,
             translation_key="flash_failed" if reason is None else f"flash_failed_{reason}",
-            translation_placeholders={"name": self.name} if reason else {"name": self.name, "error": err},
+            translation_placeholders={"name": self.name, **placeholders}
+            if reason
+            else {"name": self.name, "error": err},
         )
 
     def flash_succeeded(self) -> None:
         """Also called when a version read shows the latest firmware (flashed with another tool)."""
         ir.async_delete_issue(self.hass, DOMAIN, f"flash_failed_{self.address}")
         self._clear_issue("flash_unconfirmed")
+
+    def flash_unconfirmed_open(self) -> bool:
+        return self._issue_open("flash_unconfirmed")
+
+    def restore_verify_marker(self, marker: dict[str, Any]) -> None:
+        """Write a marker that was read before (a flash that took an unconfirmed one over failed early)."""
+        if self.entry_alive:
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, CONF_VERIFY_PENDING: marker}
+            )
 
     def flash_unconfirmed_cleared(self) -> None:
         self._clear_issue("flash_unconfirmed")
@@ -1209,13 +1308,14 @@ class ConfigStore:
         ir.async_delete_issue(self.hass, DOMAIN, f"{key}_{self.entry.entry_id}")
 
     @asynccontextmanager
-    async def _session(self) -> AsyncIterator[BleakClientWithServiceCache]:
-        """Same rules as every write: not while flashing, one operation at a time, translated errors."""
+    async def _session(self, wait_for_flash: bool = False) -> AsyncIterator[BleakClientWithServiceCache]:
+        """Same rules as every write: not while flashing, one operation at a time, translated errors. ``wait_for_flash``: the
+        post-flash work of this sensor waits for the shared lock, and so for the flash of another sensor, instead of being refused."""
         shared = get_shared(self.hass)
-        if shared.flashing:
+        if shared.flashing and not wait_for_flash:
             raise ha_error("flash_running")
         async with shared.lock:
-            if shared.flashing:
+            if shared.flashing and not wait_for_flash:
                 raise ha_error("flash_running")
             try:
                 async with async_connected(self.hass, self.address, self.name) as client:
@@ -1402,7 +1502,7 @@ class ConfigStore:
             except calibmod.CalibError as err:
                 raise ha_error("sensor_error", name=self.name, error=err) from err
         self.calib = new
-        self._clear_issue("calibration_not_carried")  # the offsets were set by hand since
+        self.clear_calibration_issue()  # the offsets were set by hand since
         self.async_notify()
         expected = {"tk": current.tk, "hk": current.hk}
         if temp_offset is not None and new.temp_offset != round(temp_offset, 2):

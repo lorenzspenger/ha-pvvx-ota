@@ -108,6 +108,10 @@ class FirmwareError(OtaError):
     """The firmware image is unusable or does not fit the device."""
 
 
+class FirmwareFetchError(FirmwareError):
+    """The firmware list or an image could not be fetched, or did not pass the checks of the download."""
+
+
 class GattClient(Protocol):
     """Subset of bleak's BleakClient used here."""
 

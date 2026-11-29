@@ -1,4 +1,4 @@
-"""Repair flows: bring back the settings after "reset to defaults"."""
+"""Repair flows: bring back the settings after "reset to defaults", write back the calibration a flash could not carry."""
 
 from __future__ import annotations
 
@@ -52,8 +52,49 @@ class RestoreSettingsRepairFlow(RepairsFlow):
         )
 
 
+class WriteCalibrationRepairFlow(RepairsFlow):
+    """Write the offsets the flash reset back to the sensor (the values the issue names)."""
+
+    def __init__(self, entry_id: str) -> None:
+        self._entry_id = entry_id
+
+    def _store(self) -> ConfigStore | None:
+        entry = self.hass.config_entries.async_get_entry(self._entry_id)
+        if entry is None or entry.state is not ConfigEntryState.LOADED:
+            return None
+        store: ConfigStore = entry.runtime_data
+        return store
+
+    async def async_step_init(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
+        return await self.async_step_confirm()
+
+    async def async_step_confirm(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
+        store = self._store()
+        coef = None if store is None else store.lost_calibration
+        if store is None or coef is None:
+            return self.async_abort(reason="cannot_restore")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                await store.async_write_lost_calibration()
+            except HomeAssistantError:
+                errors["base"] = "write_failed"
+            else:
+                return self.async_create_entry(data={})
+        schema: Any = vol.Schema({})
+        return self.async_show_form(
+            step_id="confirm",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders={"name": store.name, **store.lost_offsets(coef)},
+        )
+
+
 async def async_create_fix_flow(
     hass: HomeAssistant, issue_id: str, data: dict[str, str | int | float | None] | None
 ) -> RepairsFlow:
-    """Only reset_defaults is fixable."""
-    return RestoreSettingsRepairFlow(str((data or {}).get("entry_id", "")))
+    """reset_defaults and calibration_not_carried are fixable."""
+    entry_id = str((data or {}).get("entry_id", ""))
+    if issue_id.startswith("calibration_not_carried_"):
+        return WriteCalibrationRepairFlow(entry_id)
+    return RestoreSettingsRepairFlow(entry_id)

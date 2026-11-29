@@ -46,7 +46,7 @@ async def test_unconfirmed_step_write_counts_as_changed(fail_on, caplog):
         patch.object(driftmod, "send_command", fake_send),
         patch.object(driftmod.dt_util, "get_default_time_zone", return_value=UTC),
     ):
-        changed = await d.check(object(), reading, SET0 + day2, now, "S")
+        changed = await d.check(object(), reading, now, "S")
     assert changed is True, d.last
     assert d.last["result"].startswith("write not confirmed")
     assert "not confirmed" in caplog.text

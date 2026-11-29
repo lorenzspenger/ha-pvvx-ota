@@ -202,6 +202,15 @@
     "flash_failed_unverified": {
       "message": "Flashing {name} did not end with a clear result: the firmware may or may not have been applied. The version is read again shortly; the \"flash may not have been applied\" issue shows the outcome."
     },
+    "flash_failed_download": {
+      "message": "Flashing {name} failed: the firmware list or the firmware image could not be fetched, or it did not pass the checks. Nothing was sent to the sensor; see the log and try again later."
+    },
+    "flash_failed_unloaded": {
+      "message": "Flashing {name} was stopped: the integration was unloaded before the end marker. The sensor keeps its old firmware; try again."
+    },
+    "calibration_not_written": {
+      "message": "The sensor did not take the saved calibration of {name}. Check that it is in range and try again."
+    },
     "pin_needs_confirmation": {
       "message": "Refused: with a PIN set, Home Assistant and its proxies can no longer connect to the sensor unless a proxy holds a bond for it; TelinkMiFlasher can remove the PIN. Call again with confirm: true if you really want this."
     },
@@ -369,6 +378,14 @@
       "title": "{name}: firmware update failed",
       "description": "Home Assistant could not connect to the sensor for the last firmware operation, so nothing was sent and the sensor keeps its old firmware. pvvx sensors are connectable only part of the time; check that a Bluetooth proxy hears the sensor and try again. The issue clears itself after the next successful flash or once a read shows the latest firmware."
     },
+    "flash_failed_download": {
+      "title": "{name}: firmware update failed",
+      "description": "The firmware list or the firmware image for the last firmware operation could not be fetched, or it did not pass the checks, so nothing was sent and the sensor keeps its old firmware. Check the connection of Home Assistant to the internet and try again; the issue clears itself after the next successful flash or once a read shows the latest firmware."
+    },
+    "flash_failed_wrong_version": {
+      "title": "{name}: firmware update failed",
+      "description": "After the last flash the sensor reports V{found} instead of V{expected}, so the new firmware was probably not applied and the sensor keeps running what it reports. Try again; the issue clears itself after the next successful flash or once a read shows the latest firmware."
+    },
     "firmware_unverified": {
       "title": "{name}: firmware not verified",
       "description": "{name} runs firmware V{version}, which this integration has not verified. Encryption and settings were not restored or checked after the flash, and the settings entities are unavailable. Check the BTHome entry (encryption) and the settings with another tool, or flash a verified version (for example with update.install and version). This issue clears by itself once the sensor runs a verified version."
@@ -383,7 +400,21 @@
     },
     "calibration_not_carried": {
       "title": "{name}: the calibration was not carried over the flash",
-      "description": "The flash reset the sensor's temperature and humidity calibration (offsets) to the factory values, and the saved values could not be written back (for example because Home Assistant restarted and the sensor was out of reach for too long). Set the offsets again with the temperature and humidity offset numbers if you had calibrated this sensor. It clears when you set an offset or when a later flash carries the calibration."
+      "description": "The flash reset the sensor's temperature and humidity calibration (offsets) to the factory values, and the saved values could not be written back (for example because Home Assistant restarted and the sensor was out of reach for too long). The offsets were: temperature {temperature}, humidity {humidity}. Select Fix to write them back (the sensor must be in range), or set them with the temperature and humidity offset numbers (enable them on the sensor's device page first). Select Ignore to keep what the sensor has now; the saved offsets are then dropped. It clears when the offsets are written or set, or when a later flash carries the calibration.",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Write the saved calibration back",
+            "description": "The flash of {name} reset its temperature and humidity calibration. Select Submit to write the saved offsets back: temperature {temperature}, humidity {humidity}. Select Ignore instead to keep what the sensor has now; the saved offsets are then dropped."
+          }
+        },
+        "error": {
+          "write_failed": "The sensor did not take the calibration. Check that it is in range and try again."
+        },
+        "abort": {
+          "cannot_restore": "There is no saved calibration to write, or the sensor is not set up at the moment."
+        }
+      }
     }
   },
   "entity": {
