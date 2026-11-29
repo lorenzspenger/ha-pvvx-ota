@@ -1,6 +1,6 @@
 """Gaps the 2026-11-28 review listed under "Test coverage of the reviewed paths" that no other test file covers:
 a flash while the post-flash check is running (B1), a timeout on the end-marker write (R1) and the key write-back
-(R2). R2 is open: its tests are marked ``xfail`` and show the expected behaviour."""
+(R2)."""
 
 import asyncio
 from unittest.mock import patch
@@ -80,7 +80,7 @@ async def test_a_timeout_on_the_end_marker_write_is_an_unconfirmed_flash(
         [c.stop() for c in ctx]
 
 
-# -- R2: the carried key gets one attempt, a half-done write-back is "key replaced" --------------------------------
+# -- R2: the carried key is retried, a half-done write-back is not "key replaced" ----------------------------------
 
 
 async def boundary_flash(hass):
@@ -93,11 +93,6 @@ async def boundary_flash(hass):
     return client, entry, ctx, entity_of(hass)
 
 
-@pytest.mark.xfail(
-    reason="R2: take_carry_key() removes the key before the attempt and _write_back_key tries once, so one failed "
-    "connect loses the key for good",
-    strict=True,
-)
 async def test_a_failed_connect_of_the_key_write_back_is_retried(hass: HomeAssistant, enable_bluetooth, fast_batch):
     client, entry, ctx, entity = await boundary_flash(hass)
     try:
@@ -118,11 +113,6 @@ async def test_a_failed_connect_of_the_key_write_back_is_retried(hass: HomeAssis
         [c.stop() for c in ctx]
 
 
-@pytest.mark.xfail(
-    reason="R2: when the key was accepted and only the flag write failed, encryption_key_replaced is raised (and blocks "
-    "the flag-only restore) instead of encryption_restore_failed",
-    strict=True,
-)
 async def test_a_key_that_was_accepted_with_a_failed_flag_write_is_not_reported_as_replaced(
     hass: HomeAssistant, enable_bluetooth, fast_batch
 ):

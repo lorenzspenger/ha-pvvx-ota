@@ -12,6 +12,7 @@ the step write and its read-back take seconds, and that time would otherwise be 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -30,10 +31,39 @@ TIMEOUT = 5.0
 class ClockDrift:
     last_try: datetime | None = None  # the last attempt to change the step (at most one per day)
     last: dict[str, Any] | None = None  # the last measurement and what was done with it (diagnostics, not stable)
+    measured: dict[str, Any] | None = None  # the last plausible measurement for the diagnostic sensor (memory only)
+    on_measure: Callable[[], None] | None = None  # called after ``measured`` changed (the store notifies its entities)
+
+    def _publish(self) -> None:
+        """Keep the measurement for the drift sensor. A measurement beyond DRIFT_MAX_PPM is not one (a daylight saving
+        change or a wrong ``last_set`` in the window) and is not shown."""
+        info = self.last
+        if info is None or info["result"] == "implausible":
+            return
+        adjusted = info["result"] == "adjusted"
+        step = info["new_step"] if adjusted else info["old_step"]
+        previous = (self.measured or {}).get("step_delta")
+        self.measured = {
+            "ppm": info["ppm"],
+            "at": info["at"],
+            "window_h": round(info["elapsed_s"] / 3600, 1),
+            "step_changed": adjusted,
+            "step_delta": step - clockmod.NOMINAL_STEP if step is not None else previous,
+        }
+        if self.on_measure is not None:
+            self.on_measure()
 
     async def check(self, client: Any, reading: clockmod.DeviceTime, host_now: int, now: datetime, name: str) -> bool:
         """Measure at the start of a connection and adjust the tick step when it is warranted. Returns True when the step
         changed (or may have changed): the baseline is gone and the caller must set the clock again. Never raises."""
+        before = self.last
+        try:
+            return await self._check(client, reading, host_now, now, name)
+        finally:
+            if self.last is not before:  # a new measurement was made (not: too early or no date to compare)
+                self._publish()
+
+    async def _check(self, client: Any, reading: clockmod.DeviceTime, host_now: int, now: datetime, name: str) -> bool:
         drift = clockmod.measure_drift(reading, now, dt_util.get_default_time_zone())
         if drift is None:
             return False

@@ -83,6 +83,7 @@ async def test_poll_reports_catalog_and_connection_problems(setup, caplog):
         await entity.async_update()
     read.assert_not_called()
     entity._store_cfg.end_session()
+    entity._store_cfg.quiet_until = 0.0  # the quiet period is the store's and outlives the session
     with patch.object(upd.PvvxUpdateEntity, "_async_read_device", side_effect=HomeAssistantError("out of range")):
         await entity.async_update()
     assert entity._catalog_error == "out of range"

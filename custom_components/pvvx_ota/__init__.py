@@ -28,12 +28,14 @@ _LOGGER = logging.getLogger(__name__)
 
 ISSUE_KEYS = (
     "adv_type_changed",
+    "calibration_not_carried",
     "encryption_changed",
     "encryption_key_replaced",
     "encryption_restore_failed",
     "firmware_unverified",
     "flash_unconfirmed",
     "pin_bond_lost",
+    "pin_erased_after_flash",
     "pin_proxy_missing",
     "pin_set",
     "reset_defaults",

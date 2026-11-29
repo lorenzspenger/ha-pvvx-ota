@@ -211,3 +211,37 @@ async def test_a_flash_over_an_unconfirmed_one_keeps_the_snapshot_unsettled(
         store.end_session()
     finally:
         [c.stop() for c in ctx]
+
+
+async def test_a_reset_keeps_a_snapshot_that_is_not_settled_yet(hass: HomeAssistant, enable_bluetooth, fast_batch):
+    """The snapshot of a flash that was not compared or restored yet holds the older settings: a reset must not replace it."""
+    client = FakeClient(cfg=SAMPLE)
+    entry, calls, ctx = await setup_cfg_entry(hass, client)
+    try:
+        store = entry.runtime_data
+        store.take_snapshot()
+        before = dict(store.snapshot["fields"])
+        change(client, adv_interval=1)  # the settings now differ from the snapshot
+        assert not store.settled
+        await store.async_reset_defaults()
+        assert store.snapshot["fields"] == before and not store.settled
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_diagnostics_list_the_flash_session_and_the_open_issue_ids(
+    hass: HomeAssistant, enable_bluetooth, fast_batch
+):
+    from custom_components.pvvx_ota.diagnostics import async_get_config_entry_diagnostics
+
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=SAMPLE))
+    try:
+        store = entry.runtime_data
+        assert (await async_get_config_entry_diagnostics(hass, entry))["flash_session"] is None
+        store.open_session(0x59, True)
+        store._issue(RESET)
+        dump = await async_get_config_entry_diagnostics(hass, entry)
+        assert dump["flash_session"]["expected"] == 0x59 and dump["flash_session"]["unverified"] is True
+        assert dump["open_issues"] == [RESET] and "last_clock" in dump
+    finally:
+        [c.stop() for c in ctx]

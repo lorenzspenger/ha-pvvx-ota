@@ -85,3 +85,23 @@ def build_write(current: Coef, temp_offset: float | None = None, humi_offset: fl
     if humi_offset is not None:
         hz = FACTORY_Z[current.sensor_type][1] + round(humi_offset * 100)
     return bytes([CMD_CFS]) + struct.pack("<IIhh", current.tk, current.hk, tz, hz)
+
+
+def dump(coef: Coef) -> dict[str, int | str]:
+    """The coefficients as plain entry data (not secret): the 12 bytes in hex, the sensor id and the chip type."""
+    return {"coef": coef.raw.hex(), "sensor_id": coef.sensor_id, "sensor_type": coef.sensor_type}
+
+
+def load(data: object) -> Coef | None:
+    """Inverse of ``dump``; None for anything that is not what ``dump`` wrote."""
+    if not isinstance(data, dict):
+        return None
+    try:
+        raw = bytes.fromhex(str(data["coef"]))
+        sensor_id, sensor_type = int(data["sensor_id"]), int(data["sensor_type"])
+        if len(raw) != COEF_LEN or not 0 <= sensor_id < 2**32 or not 0 <= sensor_type < 256:
+            return None
+        tk, hk, tz, hz = struct.unpack("<IIhh", raw)
+    except KeyError, ValueError, TypeError, struct.error:
+        return None
+    return Coef(tk, hk, tz, hz, sensor_id, sensor_type, raw)

@@ -2,7 +2,7 @@
 
 One ``FlashSession`` per flash, owned by the sensor's ``ConfigStore`` (``store.session``); the update entity drives it. It holds
 what used to be spread over the entity and the store: the expected version, the unverified flag, the key carried across the
-5.7/5.8 EEPROM rewrite (memory only), the quiet period, the version-check timer and task, the persisted ``verify_pending``
+5.7/5.8 EEPROM rewrite (memory only), the version-check timer and task, the persisted ``verify_pending``
 marker, and the facts the unload logic needs (transfer task, end marker sent, detached). No entity imports.
 """
 
@@ -16,6 +16,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
+from . import calib as calibmod
 from .calib import Coef
 from .const import CONF_VERIFY_PENDING, POST_FLASH_DELAY
 
@@ -40,7 +41,6 @@ class FlashSession:
         # the sensor coefficients read before such a flash (memory only; the flash resets them to the factory values)
         self._carry_calib: Coef | None = None
         self.carry_active = False  # a flash that may cross the boundary is under way (the key may still be None)
-        self.quiet_until = 0.0  # event-loop time until which nothing else should connect (the sensor is rebooting)
         self.transfer_task: asyncio.Task[Any] | None = None  # the task that runs the flash (an unload cancels it)
         self.transferring = False  # the flash itself (connection, transfer, end marker) is running
         self.end_marker_sent = False  # from here on the sensor may apply the image: the transfer must not be cut off
@@ -63,16 +63,14 @@ class FlashSession:
     def set_carry_key(self, key: bytes) -> None:
         self._carry_key = key
 
-    def take_carry_key(self) -> bytes | None:
-        key, self._carry_key = self._carry_key, None
-        return key
-
     @property
     def carry_calib(self) -> Coef | None:
         return self._carry_calib
 
     def set_carry_calib(self, coef: Coef) -> None:
+        """Keep the coefficients in memory and in the entry data (they are not secret): a restart in the window must not lose them."""
         self._carry_calib = coef
+        self._store.persist_carry_calib(calibmod.dump(coef))
 
     def take_carry_calib(self) -> Coef | None:
         coef, self._carry_calib = self._carry_calib, None
@@ -82,6 +80,7 @@ class FlashSession:
         self._carry_key = None
         self._carry_calib = None
         self.carry_active = False
+        self._store.drop_persisted_calib()
 
     # -- the persisted marker (entry data, no secrets) -------------------
     def write_marker(self) -> None:
@@ -104,9 +103,9 @@ class FlashSession:
             data = {k: v for k, v in entry.data.items() if k != CONF_VERIFY_PENDING}
             self._store.hass.config_entries.async_update_entry(entry, data=data)
 
-    # -- quiet period and the version check ----------------------------------
+    # -- the version check ----------------------------------------------------
     def start_quiet(self, seconds: float) -> None:
-        self.quiet_until = asyncio.get_running_loop().time() + seconds
+        self._store.start_quiet(seconds)  # the one quiet period of the sensor lives on the store
 
     def schedule_verify(self, run: Callable[[], Coroutine[Any, Any, None]], delay: float | None = None) -> None:
         """Run ``run()`` as a background task of the entry after ``delay`` (default POST_FLASH_DELAY). A newer call replaces a

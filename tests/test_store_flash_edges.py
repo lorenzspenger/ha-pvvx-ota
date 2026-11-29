@@ -10,7 +10,6 @@ from homeassistant.core import HomeAssistant
 from custom_components.pvvx_ota import config as cfg
 from custom_components.pvvx_ota import get_shared
 from custom_components.pvvx_ota.const import CONF_VERIFY_PENDING
-from custom_components.pvvx_ota.errors import ha_error
 from custom_components.pvvx_ota.ota import OtaError
 
 from .test_config import fast_batch, issue, setup_cfg_entry  # noqa: F401
@@ -115,13 +114,20 @@ async def test_settings_that_cannot_be_carried_over_are_a_warning_not_an_error(
         entity = await flash_and_verify(hass, entry)
         store = entry.runtime_data
 
-        async def refuse(changes):
-            raise ha_error("flash_running")
+        from custom_components.pvvx_ota import store as store_module
 
-        monkeypatch.setattr(store, "async_request", refuse)
+        real, writes = store_module.write_cfg, {"n": 0}
+
+        async def refuse_the_settings(c, payload):
+            writes["n"] += 1
+            if writes["n"] >= 2:  # the first block write is the encryption flag, the second the settings
+                raise OtaError("the sensor refused the block")
+            return await real(c, payload)
+
+        monkeypatch.setattr(f"{STORE}.write_cfg", refuse_the_settings)
         await entity._async_verify_after_flash()  # must not raise
         assert "settings could not be carried over the flash" in caplog.text
-        assert client.bindkey == OLD_KEY and store._clock_last is False  # the key came back, the flag is reset
+        assert client.bindkey == OLD_KEY and cfg.get(client.cfg, "adv_crypto") == 1  # the key and the flag came back
         assert store.session is None or not store.session.carry_active
     finally:
         [c.stop() for c in ctx]
@@ -146,7 +152,8 @@ async def test_a_sensor_that_does_not_report_encryption_on_after_the_write_raise
             entry.runtime_data.set_raw(client.cfg)
         await entity._async_verify_after_flash()
         assert cfg.get(client.cfg, "adv_crypto") == 0
-        assert issue(hass, entry, REPLACED if path == "carry_over" else "encryption_restore_failed")
+        # the key was accepted in the carry-over case: only the flag failed, so the flag-only fix stays open
+        assert issue(hass, entry, "encryption_restore_failed") and issue(hass, entry, REPLACED) is None
         assert "could not write the encryption key back" in caplog.text or "could not switch encryption" in caplog.text
         assert OLD_KEY.hex() not in caplog.text
     finally:

@@ -240,6 +240,15 @@
     "key_not_accepted": {
       "message": "{name}: the sensor did not accept the key. This board may not support encrypted advertisements."
     },
+    "key_write_failed": {
+      "message": "{name}: the sensor did not confirm the new key, and a read-back shows it still has the old one. Nothing changed; try again."
+    },
+    "key_write_unknown": {
+      "message": "{name}: the sensor did not confirm the new key and the read-back failed, so the key it holds is not known. Run set_encryption again with an explicit key (your BTHome key) to get a known state."
+    },
+    "key_write_other": {
+      "message": "{name}: the sensor did not confirm the new key, and a read-back shows a key that is neither the old nor the new one. Run set_encryption again with an explicit key (your BTHome key) to get a known state."
+    },
     "bad_pin": {
       "message": "The PIN must be 0 (turns it off) or up to 6 digits."
     },
@@ -298,6 +307,10 @@
       "title": "{name}: a PIN was set",
       "description": "A PIN was set on this sensor, so it only answers over an encrypted link and Home Assistant can no longer read it. Open the entry's three-dot menu, choose Reconfigure and enter the PIN: it is stored and the sensor is paired through an ESPHome proxy that offers the pairing action (pairing package, see docs/pin-sensors.md). Or remove the PIN in TelinkMiFlasher. It clears by itself once the sensor can be read without a PIN."
     },
+    "pin_erased_after_flash": {
+      "title": "{name}: the PIN was erased by the flash",
+      "description": "The flash crossed firmware 5.7/5.8, which erases the sensor's EEPROM, and with it the PIN and the pairing table. The sensor is now not protected by a PIN. Set the PIN again with the pvvx_ota.set_pin action (Developer tools > Actions); the entry is paired again through its proxy by itself. The integration never sets a PIN itself. It clears when set_pin has run."
+    },
     "pin_pairing_failed": {
       "title": "{name}: could not be paired with its PIN",
       "description": "The proxy paired with the PIN, but the sensor ({address}) still refuses the connection, so it was not added. This is a problem on the sensor, usually an old pairing entry or old firmware. Fix it once with TelinkMiFlasher ({flasher_url}) near the sensor: 1) connect and update the firmware to the latest version, 2) set the PIN to 0 and save, then set your PIN again (this clears the sensor's pairing memory), 3) add the sensor here again. This notice disappears when the sensor has been added."
@@ -321,11 +334,11 @@
     },
     "encryption_key_replaced": {
       "title": "{name}: the flash replaced the encryption key",
-      "description": "The firmware update erased what the sensor had stored (firmware 5.8 changed the storage format), including its encryption key, and the key could not be carried over. Encryption is switched off and the sensor now has a new random key. To keep Home Assistant's BTHome entry working, run the pvvx_ota.set_encryption action with enable and your old key in the key field (Developer tools > Actions). Without a key the action generates a new one that you then enter in the BTHome entry. It clears when set_encryption has switched encryption on."
+      "description": "The firmware update erased what the sensor had stored (firmware 5.8 changed the storage format), including its encryption key, and the key could not be carried over. Encryption is switched off and the sensor now has a new random key. To keep Home Assistant's BTHome entry working, run the pvvx_ota.set_encryption action with enable and your old key in the key field (Developer tools > Actions). Without a key the action generates a new one that you then enter in the BTHome entry (BTHome opens its own dialog asking for the key when it no longer matches). It clears when set_encryption has switched encryption on."
     },
     "encryption_restore_failed": {
       "title": "{name}: encryption was not switched back on",
-      "description": "The flash or a restore after a reset cleared the sensor's BTHome encryption flag and it could not be switched on again automatically (the sensor may no longer hold the key). Until then Home Assistant's BTHome entry, which has the key, cannot read the sensor. Use the pvvx_ota.set_encryption action with your existing key (Developer tools > Actions) to switch it on again. It clears by itself once a read shows encryption on."
+      "description": "The flash or a restore after a reset cleared the sensor's BTHome encryption flag and it could not be switched on again automatically (the sensor may no longer hold the key). Until then Home Assistant's BTHome entry, which has the key, cannot read the sensor. Use the pvvx_ota.set_encryption action (Developer tools > Actions): with your existing key in the key field, or with keep_key set to true if the sensor still holds the key BTHome has (no key needed). If BTHome asks for the key again, enter it in the dialog BTHome opens. It clears by itself once a read shows encryption on."
     },
     "settings_differ_after_flash": {
       "title": "{name}: settings differ from before the flash",
@@ -366,6 +379,10 @@
     "pairing_package_outdated": {
       "title": "{proxy}: pairing package out of date",
       "description": "The ESPHome pairing package on the proxy {proxy} is older than this integration expects (or has no version). Pairing still works, but newer features and error detection may be missing. Update the package in the proxy's YAML and compile it again (see the PIN sensor documentation). It clears by itself when the proxy reports the current version."
+    },
+    "calibration_not_carried": {
+      "title": "{name}: the calibration was not carried over the flash",
+      "description": "The flash reset the sensor's temperature and humidity calibration (offsets) to the factory values, and the saved values could not be written back (for example because Home Assistant restarted and the sensor was out of reach for too long). Set the offsets again with the temperature and humidity offset numbers if you had calibrated this sensor. It clears when you set an offset or when a later flash carries the calibration."
     }
   },
   "entity": {
@@ -494,6 +511,15 @@
     "sensor": {
       "hw_ver": {
         "name": "Hardware version id"
+      },
+      "clock_drift": {
+        "name": "Clock drift",
+        "state_attributes": {
+          "measured_at": {"name": "Measured at"},
+          "window_hours": {"name": "Measurement window (hours)"},
+          "step_changed": {"name": "Tick step changed"},
+          "tick_step_delta": {"name": "Tick step delta"}
+        }
       }
     }
   },
@@ -511,7 +537,7 @@
         "data_description": {
           "min_battery_v": "A flash is refused below this voltage (flash_latest and flash_file can override it with force).",
           "auto_clock_sync": "Check the sensor's clock in connections made anyway. On most sensors it is set after a sensor restart or when it is more than 60 s off; on the MJWSD05MMC and LYWSD02MMC when it is more than 5 s off. Also corrects a clock that runs fast or slow, by changing a calibration value stored in the sensor.",
-          "auto_restore_encryption": "A flash clears the encryption flag; if it was on, it is switched on again (the key stays on the sensor).",
+          "auto_restore_encryption": "A flash across the 5.7/5.8 boundary clears the encryption flag and gives the sensor a new random key. The old key is always written back; this option decides only whether the flag is switched on again (if it was on before). With the option off, the key is back on the sensor and encryption stays off until you switch it on (Restore, or set_encryption with keep_key).",
           "device_poll_interval": "A Bluetooth connection per sensor. The firmware list and update offers are refreshed separately (every 12 hours, no Bluetooth), and a flash or the Refresh button read the sensor anyway."
         }
       }
