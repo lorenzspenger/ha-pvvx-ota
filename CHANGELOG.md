@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Texts: the *settings were reset to defaults* dialog says where *Ignore* is, the *the flash erased the PIN* repair covers "no PIN wanted" and "no pairing proxy", the option *Switch BTHome encryption back on after a flash* is described correctly, and the German texts use "du" throughout.** The docs list the PIN repair and the enabled-by-default *Refresh configuration* button.
 - **The post-flash work across firmware 5.7/5.8 uses one connection** after the version read, instead of up to four: key, encryption flag, calibration and settings are written in it and the clock is set last. What a connection could not finish is retried (up to three connections).
 - **The encryption key carried over a flash across 5.7/5.8 is written back also when *Switch BTHome encryption back on after a flash* is off;** the option now decides only about the encryption flag. The option's description says so (English and German).
 - **The calibration carried over a flash across 5.7/5.8 survives a Home Assistant restart in the window** and is written back after it. If it cannot be written, the new repair issue *the calibration was not carried over the flash* is raised instead of an INFO line in the log.
