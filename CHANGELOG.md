@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.27.0-beta.3
 
-- **Removing a PIN sensor while its proxy is pairing** now waits for the pairing to finish before the proxy forgets the bond; if it does not finish, the log says the bond stays on the proxy.
-- **Display boards not yet known to the integration** get the °F and screen off entities when the firmware reports a screen (firmware 4.7 or newer).
+Git tag `v0.27.0-beta.3`, manifest version `0.27.0b3`.
+
 - **New repair *TX power may be too high for the coin cell*:** shown when a sensor that runs on a coin cell (LYWSD03MMC, MHO-C401, CGG1, MJWSD05MMC) reports a TX power above +3.01 dBm, also when it was set with another tool. It clears when a lower value is read.
 - **Clock drift:** a correction needs at least 10 s of drift (was 5 s). The *Clock drift* sensor is no longer created on boards without the time-adjust service (MJWSD05MMC, LYWSD02MMC, MJWSD07MMC) and is removed there. Its unit is now `ppm` as a ratio.
+- **Display boards not yet known to the integration** get the °F and screen off entities when the firmware reports a screen (firmware 4.7 or newer).
+- **Removing a PIN sensor or clearing its PIN while its proxy is pairing** now waits for the pairing to finish before the proxy forgets the bond; if it does not finish, the log says the bond stays on the proxy.
 - **Pairing package versions** may now be `major.minor`; only the major part is compared.
 - **A failed settings write no longer logs "Task exception was never retrieved"** when the action that started it was cancelled.
 - **Clearer log texts** when the sensor does not answer a clock, tick step or calibration request.
