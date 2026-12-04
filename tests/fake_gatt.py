@@ -85,6 +85,10 @@ class FakeClient:
         self.last_set: int | None = None  # None: 4-byte reply (no TIME_ADJUST); an int adds the 4-byte last-set time
         self.time_writes: list[bytes] = []
         self.no_clock_reply = False
+        self.services: int | None = None  # command 0x00 services bitmap (None: derived from last_set)
+        self.no_dev_id_reply = False
+        self.dev_id_length = 20
+        self.dev_id_requests = 0
         self.key_writes = 0
         self.reboots = 0
         self.no_reboot_reply = False
@@ -189,6 +193,17 @@ class FakeClient:
                         self.tick_step = self.step_stores
                 if not self.step_no_reply:
                     self._cb(char, bytearray(b"\x24" + self.tick_step.to_bytes(4, "little")))
+                return
+            if (
+                data[:1] == b"\x00"
+            ):  # device id: 0x00 + revision, hw, sw, dev_spec_data, services, bsensors (pvvx dev_id_t)
+                self.dev_id_requests += 1
+                if not self.no_dev_id_reply:
+                    services = self.services
+                    if services is None:  # the bitmap of a board with / without SERVICE_TIME_ADJUST (0x1000)
+                        services = 0x000000B1 | (0x1000 if self.last_set is not None else 0)
+                    reply = struct.pack("<BBHHHII", 0, 0, 10, 0x59, 0x0101, services, 0)
+                    self._cb(char, bytearray(reply[: self.dev_id_length]))
                 return
             if data[:1] == b"\x25":  # sensor coefficients: get (no payload) / set (12 bytes), reply 0x25 + 18 bytes
                 if len(data) > 1:

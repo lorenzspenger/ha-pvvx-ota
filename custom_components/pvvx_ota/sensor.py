@@ -5,11 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.sensor import RestoreSensor, SensorEntity, SensorStateClass
-from homeassistant.const import EntityCategory, UnitOfRatio
+from homeassistant.const import CONF_ADDRESS, EntityCategory, UnitOfRatio
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import config as cfgmod
+from . import services as servicesmod
+from .const import DOMAIN
 from .entity import PvvxConfigEntity, wanted
 from .shared import PvvxConfigEntry
 
@@ -18,8 +21,18 @@ PARALLEL_UPDATES = 1  # one Bluetooth operation at a time, like the shared lock
 
 async def async_setup_entry(hass: HomeAssistant, entry: PvvxConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
     store = entry.runtime_data
+    ents: list[PvvxConfigEntity] = []
     if wanted(store, "adv_interval"):
-        add([HwVerSensor(hass, entry), ClockDriftSensor(hass, entry)])
+        ents.append(HwVerSensor(hass, entry))
+        # Boards without the time-adjust service cannot measure drift. Unknown (not read yet) keeps the sensor; a read that says
+        # no removes it at the next setup (like the offsets, see number.py).
+        if servicesmod.has_time_adjust(entry) is not False:
+            ents.append(ClockDriftSensor(hass, entry))
+    if servicesmod.has_time_adjust(entry) is False:
+        ent_reg = er.async_get(hass)
+        if entity_id := ent_reg.async_get_entity_id("sensor", DOMAIN, f"{entry.data[CONF_ADDRESS]}_clock_drift"):
+            ent_reg.async_remove(entity_id)
+    add(ents)
 
 
 class HwVerSensor(PvvxConfigEntity, SensorEntity):

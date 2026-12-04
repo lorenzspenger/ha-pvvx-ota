@@ -46,6 +46,8 @@ CONF_SNAPSHOT = "cfg_snapshot"
 CONF_CALIB_KNOWN = (
     "calib_known"  # entry data: the chip type has factory values (offsets are offered); absent until read
 )
+CONF_SERVICES = "services"  # entry data: {"version": firmware version byte, "bitmap": services bitmap of command 0x00}; absent until read
+CONF_CLOCK_LAST_SET = "clock_last_set"  # entry data: the 0x23 clock reply carried a last-set time (True) or not (False); absent until read
 CONF_BETA = "beta"  # config entry option: offer beta firmware
 QUEUE_TIMEOUT = 2 * 3600  # seconds a queued firmware operation waits for the ones before it
 MIN_BATTERY_V = 2.5  # volts: below this a flash is refused (unless forced)
