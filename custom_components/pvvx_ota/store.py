@@ -54,7 +54,7 @@ from .device import SilentLinkError, async_connected
 from .errors import ha_error, ota_error, validation_error
 from .flash_session import FlashSession
 from .ota import OtaError, PairingRequiredError, fmt_version, parse_cfg, read_cfg_raw, send_command, write_cfg
-from .pairing import async_forget_bond, async_repair, pairing_proxies
+from .pairing import async_forget_bond_later, async_repair, pairing_proxies
 from .registry import find_bthome_device
 from .shared import get_shared
 
@@ -1490,7 +1490,7 @@ class ConfigStore:
         self._clear_issue("pin_set")
         self._clear_issue("pin_bond_lost")
         if source:
-            await async_forget_bond(self.hass, self.address, str(source))
+            async_forget_bond_later(self.hass, self.address, str(source))
 
     async def async_reset_defaults(self) -> None:
         """Command 0x56: factory settings of the config block. The settings before are saved first."""
