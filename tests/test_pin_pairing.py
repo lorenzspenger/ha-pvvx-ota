@@ -668,6 +668,45 @@ async def test_outdated_or_missing_package_version_raises_one_warning_and_a_repa
     assert package_issue(hass) is None
 
 
+@pytest.mark.parametrize(
+    ("state", "outdated"),
+    [
+        (f"{PAIRING_PACKAGE_VERSION}", False),
+        (f"{PAIRING_PACKAGE_VERSION}.0", False),
+        (f"{PAIRING_PACKAGE_VERSION}.1", False),
+        (f"{PAIRING_PACKAGE_VERSION}.12", False),
+        (f" {PAIRING_PACKAGE_VERSION}.1 ", False),
+        (f"{PAIRING_PACKAGE_VERSION + 1}.0", False),
+        (f"{PAIRING_PACKAGE_VERSION - 1}.9", True),  # the minor part never makes up for an older major
+        (f"{PAIRING_PACKAGE_VERSION - 1}.0", True),
+        ("0.5", True),
+        ("3.", True),
+        (".5", True),
+        ("3.1.2", True),
+        ("v3", True),
+        ("-3", True),
+        ("garbage", True),
+    ],
+)
+async def test_the_package_version_may_be_dotted_and_only_its_major_part_counts(hass: HomeAssistant, state, outdated):
+    entry = esphome_node(hass)
+    version = node_entity(hass, entry, "sensor", "pvvx package version", "version")
+    hass.states.async_set(version, state)
+    pairing.check_package_version(hass, NODE)
+    assert (package_issue(hass) is not None) is outdated
+
+
+async def test_a_dotted_version_clears_an_existing_repair_issue(hass: HomeAssistant):
+    entry = esphome_node(hass)
+    version = node_entity(hass, entry, "sensor", "pvvx package version", "version")
+    hass.states.async_set(version, "1")
+    pairing.check_package_version(hass, NODE)
+    assert package_issue(hass) is not None
+    hass.states.async_set(version, f"{PAIRING_PACKAGE_VERSION}.1")
+    pairing.check_package_version(hass, NODE)
+    assert package_issue(hass) is None
+
+
 async def test_pair_checks_the_package_version(hass: HomeAssistant, monkeypatch):
     monkeypatch.setattr(pairing, "PAIR_BUSY_APPEAR", 0.01)
     monkeypatch.setattr(pairing, "PAIR_AFTER_IDLE", 0.01)
@@ -1312,10 +1351,10 @@ async def test_the_pairing_failed_issue_goes_when_the_sensor_is_set_up_or_remove
 
 
 def test_the_package_version_in_the_yaml_matches_the_constant():
-    """const.PAIRING_PACKAGE_VERSION and the version lambda of the ESPHome package are raised together."""
+    """The major part of the version lambda of the ESPHome package (``X`` or ``X.Y``) is const.PAIRING_PACKAGE_VERSION; they are raised together."""
     import re
 
     text = (Path(__file__).parent.parent / "esphome" / "pvvx_pin_pairing.yaml").read_text()
-    match = re.search(r"""lambda:\s*'return \{"(\d+)"\};'""", text)
+    match = re.search(r"""lambda:\s*'return \{"(\d+)(?:\.\d+)?"\};'""", text)
     assert match is not None, "the version lambda of pvvx_pin_pairing.yaml was not found"
     assert int(match[1]) == PAIRING_PACKAGE_VERSION

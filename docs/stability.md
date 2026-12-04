@@ -50,9 +50,9 @@ All are admin only and target update entities of this integration.
 The file `esphome/pvvx_pin_pairing.yaml` is a contract between the integration and a proxy that runs it. Stable here means that a proxy with the package of one 1.x release keeps working with every later 1.x integration, or the repair issue *pairing package out of date* says what to do.
 
 * Actions: `pair_pvvx(mac, pin)`, `forget_pvvx(mac)` and `pvvx_clear_pin(mac, pin)`. `mac` is text (`AA:BB:CC:DD:EE:FF`), `pin` an integer.
-* Entities, found by the names the package gives them: binary sensor *pvvx pairer busy*, text sensors *pvvx pair result* and *pvvx package version* (the version is a whole number).
+* Entities, found by the names the package gives them: binary sensor *pvvx pairer busy*, text sensors *pvvx pair result* and *pvvx package version* (the version is `major` or `major.minor`).
 * The texts of *pvvx pair result*: `pairing` (while a run is going), `passkey answered`, `no passkey asked`, `no connection`, `timeout`, `pin clear sent`, `clear not sent`.
-* The package version, currently **3**. Any change to the actions, their parameters, the names of the entities or the result texts raises it, in the package and in the integration (`PAIRING_PACKAGE_VERSION`) together.
+* The package version, currently **3**, is written `major` or `major.minor` (for example `3` or `3.1`). The minor part counts compatible changes: a proxy with a higher or lower minor part of the same major version keeps working with the integration and never raises the repair issue. The major part is raised by any change to the actions, their parameters, the names of the entities or the result texts, that is, whenever the integration needs an update or the proxy a recompile, in the package and in the integration (`PAIRING_PACKAGE_VERSION`, a whole number) together. Only the major part is compared: a proxy with an older major version raises the repair issue, a newer one does not.
 
 The PIN feature as a whole is experimental (next section); the package contract is frozen so that a proxy's YAML does not break, not because PIN support is promised to work on every sensor.
 

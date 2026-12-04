@@ -53,8 +53,10 @@ text_sensor:
     name: "pvvx package version"
     icon: mdi:tag-outline
     entity_category: diagnostic
-    # The integration compares this with the version it expects (PAIRING_PACKAGE_VERSION). Raise it on every change to the
-    # actions, their parameters or the result texts.
+    # The version is "major" or "major.minor". The integration compares only the major part with the one it expects
+    # (PAIRING_PACKAGE_VERSION): raise the major part (and PAIRING_PACKAGE_VERSION with it) on every change that needs the
+    # integration to be updated or the proxy to be recompiled (actions, their parameters, entity names or result texts).
+    # Raise the minor part for compatible changes; it never raises a repair issue.
     # Published by the sensor itself (not by esphome: on_boot, which a device's own on_boot can override): within a minute
     # after boot and then every minute.
     lambda: 'return {"3"};'

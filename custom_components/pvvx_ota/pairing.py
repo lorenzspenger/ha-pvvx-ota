@@ -131,8 +131,18 @@ def _outdated_issue_id(node: str) -> str:
     return f"pairing_package_outdated_{slugify(node)}"
 
 
+_PACKAGE_VERSION_RE = re.compile(r"\s*(\d+)(?:\.\d+)?\s*")
+
+
+def _package_major(state: str) -> int | None:
+    """The major part of a package version state ``X`` or ``X.Y`` (``3.0`` as a numeric sensor may report it), None if it is neither.
+    The minor part marks compatible changes and never matters."""
+    match = _PACKAGE_VERSION_RE.fullmatch(state)
+    return int(match[1]) if match else None
+
+
 def check_package_version(hass: HomeAssistant, node: str) -> None:
-    """Compare the package on the proxy with ``PAIRING_PACKAGE_VERSION``. Pairing runs either way. A missing or lower version
+    """Compare the major version of the package on the proxy with ``PAIRING_PACKAGE_VERSION``. Pairing runs either way. A missing or lower major version
     raises a repair issue (and one warning, when the issue is new) that a current package clears (at the next pairing, at setup of a bonded entry and when the proxy's version sensor changes)."""
     entity_id = version_entity(hass, node)
     outdated = True
@@ -140,10 +150,8 @@ def check_package_version(hass: HomeAssistant, node: str) -> None:
         state = hass.states.get(entity_id)
         if state is None or state.state in ("unknown", "unavailable"):
             return  # the proxy is not reporting right now: no verdict
-        try:
-            outdated = int(state.state) < PAIRING_PACKAGE_VERSION
-        except ValueError:
-            outdated = True
+        major = _package_major(state.state)
+        outdated = major is None or major < PAIRING_PACKAGE_VERSION  # unparsable counts as outdated
     issue_id = _outdated_issue_id(node)
     if not outdated:
         ir.async_delete_issue(hass, DOMAIN, issue_id)
