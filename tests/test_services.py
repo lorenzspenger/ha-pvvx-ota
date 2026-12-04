@@ -174,3 +174,96 @@ async def test_diagnostics_show_the_bitmap_and_its_names(hass: HomeAssistant, en
         assert "time_adjust" in shown["names"] and "ota" in shown["names"]
     finally:
         [c.stop() for c in ctx]
+
+
+# -- screen fallback for display boards that DISPLAY_BY_HW does not list ----------------------------------
+SCREEN = 0x20
+UNIVERSAL = {"temp_f", "screen_off"}
+DISPLAY_KEYS = {
+    "comfort_smiley",
+    "show_battery",
+    "smiley",
+    "screen_type",
+    "x100",
+    "time_am_pm",
+    "not_day_of_week",
+    "date_ddmm",
+}
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        ({}, None),
+        ({CONF_VERSION: 0x59, CONF_SERVICES: {"version": 0x59, "bitmap": SCREEN}}, True),
+        ({CONF_VERSION: 0x59, CONF_SERVICES: {"version": 0x59, "bitmap": TIME_ADJUST}}, False),
+        ({CONF_VERSION: 0x46, CONF_SERVICES: {"version": 0x46, "bitmap": SCREEN}}, None),  # before 4.7: not trusted
+        ({CONF_VERSION: 0x59, CONF_SERVICES: {"version": 0x48, "bitmap": SCREEN}}, None),  # stale
+    ],
+)
+def test_has_screen(data, expected):
+    assert svc.has_screen(SimpleNamespace(data=data)) is expected
+
+
+def test_screen_bit_value_matches_the_name_table():
+    assert svc.SERVICE_NAMES[svc.SERVICE_SCREEN] == "screen"
+
+
+def test_unlisted_board_with_screen_gets_only_the_universal_keys():
+    from custom_components.pvvx_ota import config as cfg
+
+    caps = cfg.capabilities_for(0x59, 49, True)
+    assert UNIVERSAL <= caps and not DISPLAY_KEYS & caps
+    assert cfg.capabilities(SAMPLE, 49, True) == cfg.capabilities(SAMPLE, 49) | UNIVERSAL
+    assert cfg.apply(SAMPLE, {"temp_f": 1, "screen_off": 1}, hw_id=49, screen=True) != SAMPLE[2:]
+
+
+@pytest.mark.parametrize("screen", [False, None])
+def test_unlisted_board_without_known_screen_gets_no_display_keys(screen):
+    from custom_components.pvvx_ota import config as cfg
+
+    assert not UNIVERSAL & cfg.capabilities_for(0x59, 49, screen)
+    assert not UNIVERSAL & cfg.capabilities_for(0x59, None, screen)
+    with pytest.raises(cfg.ConfigError, match="cannot be changed"):
+        cfg.apply(SAMPLE, {"temp_f": 1}, hw_id=49, screen=screen)
+
+
+@pytest.mark.parametrize("screen", [True, False, None])
+def test_listed_board_keeps_its_table_entry_whatever_the_screen_bit_says(screen):
+    from custom_components.pvvx_ota import config as cfg
+
+    for hw, table in cfg.DISPLAY_BY_HW.items():
+        assert cfg.display_keys(hw, screen) == table
+    assert cfg.capabilities_for(0x59, 10, screen) == cfg.capabilities_for(0x59, 10)
+
+
+async def test_unlisted_board_with_screen_bit_gets_the_switches_after_the_first_start(
+    hass: HomeAssistant, enable_bluetooth
+):
+    client = FakeClient(cfg=SAMPLE[:11] + bytes([49, 0]))
+    client.services = 0x00B1 | SCREEN
+    entry, calls, ctx = await setup_cfg_entry(hass, client, hw=49)
+    try:
+        assert svc.has_screen(entry) is True
+        assert (
+            ent(hass, "select", "temp_unit_display") is None
+        )  # first start: the bitmap was not known when the entities were created
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert ent(hass, "select", "temp_unit_display") is not None and ent(hass, "switch", "screen_off") is not None
+        assert ent(hass, "switch", "comfort_smiley") is None
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_unlisted_board_without_screen_bit_gets_no_display_switches(hass: HomeAssistant, enable_bluetooth):
+    client = FakeClient(cfg=SAMPLE[:11] + bytes([49, 0]))
+    client.services = 0x0091  # the default bitmap 0x00B1 has the screen bit
+    entry, calls, ctx = await setup_cfg_entry(hass, client, hw=49)
+    try:
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert svc.has_screen(entry) is False
+        assert ent(hass, "select", "temp_unit_display") is None and ent(hass, "switch", "screen_off") is None
+    finally:
+        [c.stop() for c in ctx]

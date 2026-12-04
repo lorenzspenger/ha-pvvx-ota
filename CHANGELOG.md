@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Display boards not yet known to the integration** get the °F and screen off entities when the firmware reports a screen (firmware 4.7 or newer).
 - **New repair *TX power may be too high for the coin cell*:** shown when a sensor that runs on a coin cell (LYWSD03MMC, MHO-C401, CGG1, MJWSD05MMC) reports a TX power above +3.01 dBm, also when it was set with another tool. It clears when a lower value is read.
 - **Clock drift:** a correction needs at least 10 s of drift (was 5 s). The *Clock drift* sensor is no longer created on boards without the time-adjust service (MJWSD05MMC, LYWSD02MMC, MJWSD07MMC) and is removed there. Its unit is now `ppm` as a ratio.
 - **Pairing package versions** may now be `major.minor`; only the major part is compared.

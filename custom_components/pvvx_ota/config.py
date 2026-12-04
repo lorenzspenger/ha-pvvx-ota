@@ -95,8 +95,8 @@ _LYWSD03MMC_DISPLAY = frozenset({"comfort_smiley", "temp_f", "show_battery", "sm
 _MJWSD05MMC_DISPLAY = frozenset(
     {"comfort_smiley", "x100", "temp_f", "time_am_pm", "screen_type", "screen_off", "not_day_of_week"}
 )
-# Hardware id -> display keys (see docs/display-layouts.md for the source of each entry). Everything else gets none:
-# LYWSD02MMC uses the bits differently and has no screen at all on the other boards (TS0201, ...). The other display boards
+# Hardware id -> display keys (see docs/display-layouts.md for the source of each entry). A board that is not listed gets none,
+# or the two universal keys when the firmware reports a screen (display_keys). LYWSD02MMC uses the bits differently. The other display boards
 # (e-ink and LCD, other glyph sets) only get the two bits whose meaning is the same everywhere: unit and screen off.
 _UNIT_SCREEN_ONLY = frozenset({"temp_f", "screen_off"})
 DISPLAY_BY_HW: dict[int, frozenset[str]] = {
@@ -184,19 +184,27 @@ def is_verified(raw: bytes | None) -> bool:
     return raw is not None and len(raw) >= MIN_LEN and version_of(raw) in VERIFIED_VERSIONS
 
 
-def capabilities(raw: bytes | None, hw_id: int | None) -> set[str]:
-    """Field keys that can be used with this firmware version/board."""
+def capabilities(raw: bytes | None, hw_id: int | None, screen: bool | None = None) -> set[str]:
+    """Field keys that can be used with this firmware version/board (``screen``: see capabilities_for)."""
     if raw is None or not is_verified(raw):
         return set()
-    return capabilities_for(version_of(raw), hw_id)
+    return capabilities_for(version_of(raw), hw_id, screen)
 
 
-def capabilities_for(version: int | None, hw_id: int | None) -> set[str]:
+def display_keys(hw_id: int | None, screen: bool | None) -> frozenset[str]:
+    """Display keys of a board: its DISPLAY_BY_HW entry (which wins); a board that is not listed gets the two universal keys
+    only when the firmware reports a screen (services bitmap, ``screen`` True), else none."""
+    if hw_id in DISPLAY_BY_HW:
+        return DISPLAY_BY_HW[hw_id]
+    return _UNIT_SCREEN_ONLY if screen else frozenset()
+
+
+def capabilities_for(version: int | None, hw_id: int | None, screen: bool | None = None) -> set[str]:
     """Field keys for a firmware version byte and hardware id, without a block (what an entry stores): empty for a version
-    whose layout was not verified."""
+    whose layout was not verified. ``screen``: the services bitmap has the screen bit (None: not known)."""
     if version not in VERIFIED_VERSIONS:
         return set()
-    display = DISPLAY_BY_HW.get(hw_id, frozenset()) if hw_id is not None else frozenset()
+    display = display_keys(hw_id, screen)
     ver = version or 0
     missing = {k for first, keys in VERSION_EXCLUDED if ver < first for k in keys}
     return {k for k, f in FIELDS.items() if (not f.display or k in display) and k not in missing}
@@ -213,9 +221,9 @@ def require_verified(raw: bytes) -> None:
         apply(raw, {}, None)  # raises the right ConfigError
 
 
-def snapshot(raw: bytes, hw_id: int | None) -> dict[str, int]:
+def snapshot(raw: bytes, hw_id: int | None, screen: bool | None = None) -> dict[str, int]:
     """Values of every usable field (what a later restore may write back)."""
-    return {k: get(raw, k) for k in sorted(capabilities(raw, hw_id) - PROTECTED)}  # never the encryption flag
+    return {k: get(raw, k) for k in sorted(capabilities(raw, hw_id, screen) - PROTECTED)}  # never the encryption flag
 
 
 def hw_ver(raw: bytes) -> int | None:
@@ -224,7 +232,11 @@ def hw_ver(raw: bytes) -> int | None:
 
 
 def apply(
-    raw: bytes, changes: dict[str, int], hw_id: int | None, allow_protected: frozenset[str] = frozenset()
+    raw: bytes,
+    changes: dict[str, int],
+    hw_id: int | None,
+    allow_protected: frozenset[str] = frozenset(),
+    screen: bool | None = None,
 ) -> bytes:
     """Return the payload (cfg bytes, no 0x55/version) = raw with only ``changes`` applied."""
     if not is_verified(raw):
@@ -234,7 +246,7 @@ def apply(
             if ver is not None
             else "unrecognised configuration reply"
         )
-    allowed = capabilities(raw, hw_id)
+    allowed = capabilities(raw, hw_id, screen)
     out = bytearray(raw)
     for key, value in changes.items():
         if key not in allowed:

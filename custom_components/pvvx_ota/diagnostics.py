@@ -110,7 +110,7 @@ def _entity_ids(entities: list[er.RegistryEntry], address: str) -> list[str]:
     return sorted(out)
 
 
-def _decode(raw: bytes | None, hw_id: int | None) -> dict[str, Any] | None:
+def _decode(raw: bytes | None, hw_id: int | None, screen: bool | None = None) -> dict[str, Any] | None:
     if raw is None:
         return None
     out: dict[str, Any] = {
@@ -120,7 +120,9 @@ def _decode(raw: bytes | None, hw_id: int | None) -> dict[str, Any] | None:
         "hw_ver_byte": cfgmod.hw_ver(raw),
     }
     if cfgmod.is_verified(raw):
-        out["fields"] = {k: cfgmod.get(raw, k) for k in sorted(cfgmod.capabilities(raw, hw_id) | {"adv_crypto"})}
+        out["fields"] = {
+            k: cfgmod.get(raw, k) for k in sorted(cfgmod.capabilities(raw, hw_id, screen) | {"adv_crypto"})
+        }
     return out
 
 
@@ -193,7 +195,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: PvvxCon
 
     data = {
         "entry": {"title": _title(entry.title), "data": dict(entry.data), "options": dict(entry.options)},
-        "config_block": _decode(None if store is None else store.raw, None if store is None else store.hw_id),
+        "config_block": _decode(
+            None if store is None else store.raw, None if store is None else store.hw_id, servicesmod.has_screen(entry)
+        ),
         "capabilities": sorted(store.capabilities) if store is not None else [],
         "firmware_catalog": shared.source.summary() if shared.source is not None else None,
         "services": _services(entry),

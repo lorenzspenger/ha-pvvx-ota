@@ -174,7 +174,7 @@ class ConfigStore:
 
     @property
     def capabilities(self) -> set[str]:
-        return cfgmod.capabilities(self.raw, self.hw_id)
+        return cfgmod.capabilities(self.raw, self.hw_id, servicesmod.has_screen(self.entry))
 
     @property
     def flashing(self) -> bool:
@@ -328,7 +328,9 @@ class ConfigStore:
 
     def stored_capabilities(self) -> set[str]:
         """Capabilities from the version and board stored in the entry (what entity.wanted decides from)."""
-        return cfgmod.capabilities_for(self.entry.data.get(CONF_VERSION), self.hw_id)
+        return cfgmod.capabilities_for(
+            self.entry.data.get(CONF_VERSION), self.hw_id, servicesmod.has_screen(self.entry)
+        )
 
     # -- listeners -----------------------------------------------------
     @callback
@@ -422,7 +424,7 @@ class ConfigStore:
             return
         snap = {
             "version": cfgmod.version_of(self.raw),
-            "fields": cfgmod.snapshot(self.raw, self.hw_id),
+            "fields": cfgmod.snapshot(self.raw, self.hw_id, servicesmod.has_screen(self.entry)),
             # whether BTHome encryption was on (the flag only; a flash clears it, the key stays on the sensor)
             "crypto": cfgmod.get(self.raw, "adv_crypto"),
             "settled": False,  # until the first comparison after the flash or reset, or the user keeps the current settings
@@ -689,7 +691,7 @@ class ConfigStore:
             return
         self.hass.config_entries.async_update_entry(
             self.entry, data={**self.entry.data, CONF_SERVICES: {"version": version, "bitmap": dev.services}}
-        )  # the clock drift sensor depends on it (next setup)
+        )  # the clock drift sensor and the display entities of a board not in DISPLAY_BY_HW depend on it (next setup)
 
     @property
     def auto_clock_sync(self) -> bool:
@@ -941,7 +943,7 @@ class ConfigStore:
                 async with async_connected(self.hass, self.address, self.name) as client:
                     # always start from a fresh read: the sensor may have been changed elsewhere meanwhile
                     raw = await read_cfg_raw(client)
-                    payload = cfgmod.apply(raw, changes, parse_cfg(raw)[1])
+                    payload = cfgmod.apply(raw, changes, parse_cfg(raw)[1], screen=servicesmod.has_screen(self.entry))
                     if payload == raw[2:]:
                         self.set_raw(raw)
                         return
@@ -1150,7 +1152,7 @@ class ConfigStore:
         echoed = raw
         try:
             changes = {k: v for k, v in work.changes.items() if cfgmod.get(raw, k) != v}
-            payload = cfgmod.apply(raw, changes, parse_cfg(raw)[1])
+            payload = cfgmod.apply(raw, changes, parse_cfg(raw)[1], screen=servicesmod.has_screen(self.entry))
             if payload == raw[2:]:
                 work.settings_done = True
                 return raw

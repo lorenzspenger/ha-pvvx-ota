@@ -19,6 +19,7 @@ from .const import CONF_CLOCK_LAST_SET, CONF_SERVICES, CONF_VERSION
 CMD_DEV_ID = 0x00
 BITMAP_MIN_VERSION = 0x47  # firmware 4.7: the services bitmap has its final layout
 
+SERVICE_SCREEN = 0x00000020
 SERVICE_TIME_ADJUST = 0x00001000
 
 SERVICE_NAMES: dict[int, str] = {  # SERVICE_* of src/app_config.h
@@ -86,10 +87,8 @@ def service_names(services: int) -> list[str]:
     return names
 
 
-def has_time_adjust(entry: Any) -> bool | None:
-    """Whether the board has the time-adjust service (0x23 reply with ``last_set``, command 0x24): from the services bitmap when
-    it was read for the firmware version the entry has now (and that is from BITMAP_MIN_VERSION), else from whether a clock reply
-    ever carried ``last_set`` (older firmware, a failed 0x00 read). None: not known yet."""
+def _stored_bitmap(entry: Any) -> int | None:
+    """The services bitmap when it was read for the firmware version the entry has now (and that is from BITMAP_MIN_VERSION)."""
     data = entry.data
     stored = data.get(CONF_SERVICES)
     if (
@@ -99,6 +98,23 @@ def has_time_adjust(entry: Any) -> bool | None:
         and stored["version"] >= BITMAP_MIN_VERSION
         and stored["version"] == data.get(CONF_VERSION)
     ):
-        return bool(stored["bitmap"] & SERVICE_TIME_ADJUST)
-    reply = data.get(CONF_CLOCK_LAST_SET)
+        return stored["bitmap"]
+    return None
+
+
+def has_screen(entry: Any) -> bool | None:
+    """Whether the firmware reports a screen (``SERVICE_SCREEN``), from the services bitmap. None: not known (not read yet,
+    older firmware, a failed 0x00 read)."""
+    bitmap = _stored_bitmap(entry)
+    return None if bitmap is None else bool(bitmap & SERVICE_SCREEN)
+
+
+def has_time_adjust(entry: Any) -> bool | None:
+    """Whether the board has the time-adjust service (0x23 reply with ``last_set``, command 0x24): from the services bitmap when
+    it was read for the firmware version the entry has now (and that is from BITMAP_MIN_VERSION), else from whether a clock reply
+    ever carried ``last_set`` (older firmware, a failed 0x00 read). None: not known yet."""
+    bitmap = _stored_bitmap(entry)
+    if bitmap is not None:
+        return bool(bitmap & SERVICE_TIME_ADJUST)
+    reply = entry.data.get(CONF_CLOCK_LAST_SET)
     return reply if isinstance(reply, bool) else None
