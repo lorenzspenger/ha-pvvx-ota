@@ -120,6 +120,8 @@ class ClockDrift:
             _LOGGER.warning("%s: the sensor reports tick step %s after writing %s; not retried", name, stored, new)
             return stored != old  # the rate may have changed: the caller sets the clock again
         info["result"] = "adjusted"
+        if clockmod.ideal_step(old, drift) != new:  # once: the next measurement at the limit is "no change"
+            _LOGGER.info("%s: drift %.1f ppm beyond the adjustable range, tick step at its limit", name, drift.ppm)
         _LOGGER.info(
             "%s: clock drift %.1f ppm over %.1f h, tick step %s -> %s",
             name,

@@ -36,7 +36,7 @@ TICKS_PER_PPM = NOMINAL_STEP // 1_000_000
 LAST_SET_MIN = 0x60000000  # a ``last_set`` below this is not a date (TelinkMiFlasher's test)
 DRIFT_MIN_ELAPSED = 24 * 3600.0  # seconds between the set and the read that measures the drift (TelinkMiFlasher: 3 h)
 DRIFT_MIN_OFFSET = 10.0  # seconds: the offset is measured to about +-1.5 s (whole-second counting plus BLE timing), so at 10 s the correction is off by at most ~15 %; below it the window keeps growing
-DRIFT_MAX_PPM = 500.0  # a crystal does not drift more: such a measurement is a restart, a manual set, a broken link or a wrong baseline
+DRIFT_MAX_PPM = 5000.0  # the RC-timed sleep clock of these boards drifts by thousands of ppm (measured: 1644 and ~2450, both ahead); only what cannot be a drift is rejected, e.g. a wrong baseline (a set inside the repeated DST hour gives >= 41667 ppm on a 24 h window)
 DRIFT_MIN_INTERVAL = 24 * 3600.0  # at most one adjustment attempt per sensor and day
 
 
@@ -123,8 +123,8 @@ def measure_drift(reading: DeviceTime, now: datetime, tz: tzinfo) -> Drift | Non
 
     A ``last_set`` inside the repeated hour of a change back (fold) is read as the first occurrence (``fold=0``); one inside
     the skipped hour of a change forward is read with the offset from before the change. Either is off by at most an hour.
-    DRIFT_MAX_PPM rejects that only for a window shorter than about 83 days; a set inside that one hour is rare enough to
-    accept the rest, and the next measurement corrects the step again."""
+    DRIFT_MAX_PPM rejects that only for a window shorter than about 8.3 days (3600 s / 5000 ppm = 720 000 s); a set inside
+    that one hour is rare enough to accept the rest, and the next measurement corrects the step again."""
     last = reading.last_set
     if last is None or last <= LAST_SET_MIN:
         return None
@@ -136,9 +136,14 @@ def measure_drift(reading: DeviceTime, now: datetime, tz: tzinfo) -> Drift | Non
     return Drift(float(real), float((reading.current - last) - real))
 
 
+def ideal_step(old: int, drift: Drift) -> int:
+    """The step that would have kept the clock right: the clock rate is proportional to 1/step. May be out of range."""
+    return round(old * (1 + drift.offset_s / drift.elapsed_s))
+
+
 def corrected_step(old: int, drift: Drift) -> int:
-    """The step that would have kept the clock right: the clock rate is proportional to 1/step."""
-    return clamp_step(round(old * (1 + drift.offset_s / drift.elapsed_s)))
+    """``ideal_step`` within the range of the command (a drift beyond about +-2048 ppm is corrected as far as it goes)."""
+    return clamp_step(ideal_step(old, drift))
 
 
 def never_set(reading: DeviceTime) -> bool:

@@ -284,11 +284,23 @@ def test_drift_arithmetic():
     assert (
         clk.measure_drift(clk.DeviceTime(SET0 + day2 + 9, SET0), utc_at(SET0 + day2), UTC).problem == "offset too small"
     )
-    assert clk.measure_drift(clk.DeviceTime(SET0 + day2 + 200, SET0), utc_at(SET0 + day2), UTC).problem == "implausible"
+    assert (
+        clk.measure_drift(clk.DeviceTime(SET0 + day2 + 1000, SET0), utc_at(SET0 + day2), UTC).problem == "implausible"
+    )
     assert (
         clk.measure_drift(clk.DeviceTime(SET0 + day2, SET0), utc_at(SET0 + day2 + 3600), UTC).problem == "implausible"
     )  # a real period 1 h longer than the device counted
     assert clk.corrected_step(clk.MAX_STEP - 5, clk.Drift(172800.0, 80.0)) == clk.MAX_STEP  # clamped
+    # fast sensors are plausible now: 1644 and 2450 ppm over 33 h, 5000 ppm still, 6000 ppm not
+    hours33 = 33 * 3600
+    for ppm, problem in ((1644, None), (2450, None), (-2450, None), (4999, None), (6000, "implausible")):
+        drift = clk.Drift(float(hours33), ppm * hours33 / 1e6)
+        assert drift.problem == problem, ppm
+    fast = clk.Drift(float(hours33), 2450 * hours33 / 1e6)
+    assert clk.corrected_step(clk.NOMINAL_STEP, fast) == clk.MAX_STEP  # sensor ahead: a larger step, at its limit
+    assert clk.corrected_step(clk.NOMINAL_STEP, clk.Drift(float(hours33), -fast.offset_s)) == clk.MIN_STEP
+    one_six = clk.Drift(float(hours33), 1644 * hours33 / 1e6)
+    assert clk.NOMINAL_STEP < clk.corrected_step(clk.NOMINAL_STEP, one_six) < clk.MAX_STEP  # within the range
 
 
 def last_set_local(local: datetime) -> int:
@@ -354,7 +366,7 @@ def test_a_set_inside_the_repeated_hour_is_rejected_not_misread():
     real_first = now.timestamp() - datetime(2026, 10, 25, 2, 30, tzinfo=tz, fold=0).timestamp()
     d = clk.measure_drift(clk.DeviceTime(last + round(real_first), last), now, tz)
     assert d is not None and d.offset_s == 0
-    # if it was really the second occurrence the sensor counted 1 h less: far beyond 500 ppm
+    # if it was really the second occurrence the sensor counted 1 h less: far beyond 5000 ppm on this window
     d = clk.measure_drift(clk.DeviceTime(last + round(real_first) - 3600, last), now, tz)
     assert d is not None and d.problem == "implausible"
 
@@ -550,7 +562,7 @@ async def test_no_adjustment_after_a_sensor_restart(hass: HomeAssistant, enable_
 
 
 async def test_an_implausible_drift_is_ignored(hass: HomeAssistant, enable_bluetooth, freezer):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=2000.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=6000.0)
     try:
         await sim.read(hass, 50)
         assert sim.client.step_commands == [] and entry.runtime_data.drift.last["result"] == "implausible"
@@ -565,6 +577,54 @@ async def test_the_step_is_clamped_to_the_command_range(hass: HomeAssistant, ena
         await sim.read(hass, 50)
         assert sim.client.tick_step == clk.MAX_STEP
         assert sim.client.step_commands[1] == clk.build_step_write(clk.MAX_STEP)
+    finally:
+        await finish(hass, entry, ctx)
+
+
+async def test_a_fast_sensor_is_corrected(hass: HomeAssistant, enable_bluetooth, freezer, caplog):
+    caplog.set_level("INFO", logger="custom_components.pvvx_ota")
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=1644.0)
+    try:
+        n = len(sim.client.time_writes)
+        await sim.read(hass, 33)
+        info = entry.runtime_data.drift.last
+        assert info["result"] == "adjusted" and clk.NOMINAL_STEP < sim.client.tick_step < clk.MAX_STEP
+        assert "beyond the adjustable range" not in caplog.text
+        assert len(sim.client.time_writes) == n + 1  # the clock is set again after the change
+    finally:
+        await finish(hass, entry, ctx)
+
+
+async def test_a_drift_beyond_the_range_sets_the_step_to_its_limit_once(
+    hass: HomeAssistant, enable_bluetooth, freezer, caplog
+):
+    caplog.set_level("INFO", logger="custom_components.pvvx_ota")
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=2450.0)
+    try:
+        n = len(sim.client.time_writes)
+        await sim.read(hass, 33)
+        assert entry.runtime_data.drift.last["result"] == "adjusted"
+        assert sim.client.tick_step == clk.MAX_STEP  # sensor ahead: a larger step
+        assert sim.client.step_commands[1] == clk.build_step_write(clk.MAX_STEP)
+        assert caplog.text.count("beyond the adjustable range") == 1
+        assert len(sim.client.time_writes) == n + 1  # the clock is set again after the change
+        # at the limit already: the next day nothing is written and nothing is logged at INFO
+        commands = len(sim.client.step_commands)
+        writes = len(sim.client.time_writes)
+        await sim.read(hass, 33)
+        assert entry.runtime_data.drift.last["result"] == "no change"
+        assert caplog.text.count("beyond the adjustable range") == 1
+        assert all(c[0] == clk.CMD_TADJUST and len(c) == 1 for c in sim.client.step_commands[commands:])  # reads only
+        assert sim.client.tick_step == clk.MAX_STEP and len(sim.client.time_writes) >= writes
+    finally:
+        await finish(hass, entry, ctx)
+
+
+async def test_a_slow_sensor_beyond_the_range_gets_the_smallest_step(hass: HomeAssistant, enable_bluetooth, freezer):
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=-2450.0)
+    try:
+        await sim.read(hass, 33)
+        assert entry.runtime_data.drift.last["result"] == "adjusted" and sim.client.tick_step == clk.MIN_STEP
     finally:
         await finish(hass, entry, ctx)
 
