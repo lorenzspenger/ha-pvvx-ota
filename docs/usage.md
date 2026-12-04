@@ -60,7 +60,7 @@ Display entities depend on the board (hardware id) and are all disabled by defau
 | LYWSD03MMC family (0, 3, 4, 5, 10, 14) | Display temperature unit and Smiley (selects), Comfort smiley, Show battery on display and Screen off (switches) |
 | MJWSD05MMC (9, 12) | Display temperature unit and Display content (selects), Comfort smiley, Two decimals on display, 12-hour clock, Show weekday and Screen off (switches); Date as DD/MM on the English variant (12) only |
 | MHO-C401 (1, 8), CGG1 (2, 7), CGDK2 (6), MHO-C122 (11), MJWSD06MMC (13) | Display temperature unit and Screen off. On e-ink boards screen off freezes the last picture |
-| Other boards (LYWSD02MMC, TS0201, ...) | no display entities |
+| Other boards (LYWSD02MMC, TS0201, ...) | no display entities, except Display temperature unit and Screen off on a board the integration does not know yet when the firmware reports a screen (firmware 4.7 or newer; they appear after the next reload or restart of the integration, once the sensor has been read) |
 
 Older firmware lacks a few bits: *Screen off* needs 4.3 or newer, *Show weekday* 4.9 and *Date as DD/MM* 5.4. The meaning of each bit per board is in [display-layouts.md](display-layouts.md).
 
