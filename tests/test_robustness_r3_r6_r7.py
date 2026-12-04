@@ -155,3 +155,28 @@ async def test_failed_write_of_a_cancelled_caller_leaves_no_unretrieved_exceptio
     del flush
     gc.collect()  # asyncio reports an unretrieved exception when the task is garbage collected
     assert not [c for c in reported if "never retrieved" in c.get("message", "")]
+
+
+# -- the text of a timeout names the command ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("expect", "text"),
+    [(0x55, "version request"), (0x23, "clock request"), (0x24, "tick step request")],
+)
+async def test_timeout_text_names_the_command(expect, text):
+    from custom_components.pvvx_ota import ota
+    from custom_components.pvvx_ota.ota import NotPvvxError
+
+    class Silent:
+        async def start_notify(self, *_a):
+            pass
+
+        async def stop_notify(self, *_a):
+            pass
+
+        async def write_gatt_char(self, *_a, **_k):
+            pass
+
+    with pytest.raises(NotPvvxError, match=f"no answer to the {text}"):
+        await ota.send_command(Silent(), bytes([expect]), expect, timeout=0.01)

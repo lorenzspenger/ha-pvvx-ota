@@ -228,6 +228,10 @@ async def _stop_notify_quietly(client: GattClient) -> None:
         pass
 
 
+# what a command that is not the first (version/config) read is called in "no answer" errors
+_COMMAND_NAMES = {0x23: "clock", 0x24: "tick step", 0x25: "calibration"}
+
+
 async def _transact(client: GattClient, request: bytes, timeout: float, expect: int = 0x55, log: bool = True) -> bytes:
     """Send ``request`` to the config characteristic and return the 0x55 notification the device answers with."""
     reply: asyncio.Future[bytes] = asyncio.get_running_loop().create_future()
@@ -245,7 +249,7 @@ async def _transact(client: GattClient, request: bytes, timeout: float, expect: 
         # a pvvx device answers within milliseconds once connected
         _LOGGER.debug("No %#04x notification within %s s", expect, timeout)
         await _stop_notify_quietly(client)
-        raise NotPvvxError("no answer to the version request") from err
+        raise NotPvvxError(f"no answer to the {_COMMAND_NAMES.get(expect, 'version')} request") from err
     except Exception as err:
         _LOGGER.debug("Config transaction failed: %s: %s", type(err).__name__, err if log else "(details withheld)")
         await _stop_notify_quietly(client)  # leave no stale subscription behind
