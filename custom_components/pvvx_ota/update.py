@@ -28,6 +28,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.service import async_register_platform_entity_service
 from homeassistant.util import dt as dt_util
 
+from . import config as cfgmod
 from .config import VERIFIED_VERSIONS
 from .const import (
     BATTERY_MAX_AGE,
@@ -37,6 +38,7 @@ from .const import (
     CONF_CARRY_CALIB,
     CONF_HW_ID,
     CONF_MIN_BATTERY_V,
+    CONF_PIN_BONDED,
     CONF_POLL_INTERVAL,
     CONF_VERIFY_PENDING,
     CONF_VERSION,
@@ -418,6 +420,20 @@ class PvvxUpdateEntity(UpdateEntity):
             "settings are not restored or checked and the settings entities are unavailable."
         )
 
+    def _boundary_note(self, target: Target) -> str | None:
+        """A paragraph for an offered version on the other side of the 5.7/5.8 EEPROM rewrite (not for an up to date sensor)."""
+        if self._is_current(target) or not cfgmod.crosses_eep_boundary(self._version, target.version):
+            return None
+        note = (
+            "**This update crosses firmware 5.8, which erases what the sensor stored.** After the flash the integration "
+            "writes back the BTHome encryption key, the temperature/humidity calibration, the clock tick step and the "
+            "configuration settings, and sets the clock. The comfort, trigger and reed-switch settings and the device name "
+            "return to their defaults."
+        )
+        if self._entry.data.get(CONF_PIN_BONDED):
+            note += " The PIN is erased; set it again with `pvvx_ota.set_pin`."
+        return note
+
     @property
     def release_summary(self) -> str | None:
         summary = self._release_summary()
@@ -460,6 +476,8 @@ class PvvxUpdateEntity(UpdateEntity):
             )
         else:
             notes += f"\n\nSource: {HISTORY_PAGE}"
+        if (boundary := self._boundary_note(target)) is not None:
+            notes = f"{boundary}\n\n{notes}"
         warning = self._unverified_note(target)
         return notes if warning is None else f"**{warning}**\n\n{notes}"
 

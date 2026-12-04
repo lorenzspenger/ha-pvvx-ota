@@ -6,6 +6,7 @@ from homeassistant.components.update import DATA_COMPONENT, UpdateEntityFeature
 from homeassistant.core import HomeAssistant
 
 from custom_components.pvvx_ota import firmware
+from custom_components.pvvx_ota.const import CONF_PIN_BONDED
 from custom_components.pvvx_ota.firmware import FirmwareSource, notes_between, parse_history, plain
 
 from .fake_gatt import FakeClient
@@ -196,5 +197,55 @@ async def test_up_to_date_sensor_gets_its_own_notes_not_the_fallback(hass: HomeA
         hass.config_entries.async_update_entry(entity._entry, data={**entity._entry.data, "installed_version": None})
         # unknown installed version: not "current", the offered version's notes are shown
         assert not entity._is_current(entity._target()) and "V5.9" in await entity.async_release_notes()
+    finally:
+        [c.stop() for c in ctx]
+
+
+BOUNDARY = "**This update crosses firmware 5.8, which erases what the sensor stored.**"
+
+
+async def test_notes_warn_when_the_update_crosses_5_8(hass: HomeAssistant, enable_bluetooth):
+    old = bytes([0x55, 0x57]) + SAMPLE[2:11] + bytes([0, 0])
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=old), hw=0, version=0x57)
+    try:
+        entity = hass.data[DATA_COMPONENT].get_entity("update.atc_000001")
+        notes = await entity.async_release_notes()
+        assert notes.startswith(BOUNDARY) and "return to their defaults." in notes
+        assert "PIN" not in notes
+        assert BOUNDARY not in (entity.release_summary or "")
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_notes_crossing_5_8_mention_the_erased_pin(hass: HomeAssistant, enable_bluetooth):
+    old = bytes([0x55, 0x57]) + SAMPLE[2:11] + bytes([0, 0])
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=old), hw=0, version=0x57)
+    try:
+        entity = hass.data[DATA_COMPONENT].get_entity("update.atc_000001")
+        hass.config_entries.async_update_entry(entity._entry, data={**entity._entry.data, CONF_PIN_BONDED: True})
+        notes = await entity.async_release_notes()
+        assert notes.startswith(BOUNDARY)
+        assert "The PIN is erased; set it again with `pvvx_ota.set_pin`." in notes
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_notes_do_not_warn_when_both_versions_are_on_one_side_of_5_8(hass: HomeAssistant, enable_bluetooth):
+    old = bytes([0x55, 0x58]) + SAMPLE[2:11] + bytes([0, 0])
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=old), hw=0, version=0x58)
+    try:
+        entity = hass.data[DATA_COMPONENT].get_entity("update.atc_000001")
+        assert "crosses firmware 5.8" not in (await entity.async_release_notes() or "")
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_up_to_date_sensor_gets_no_5_8_warning(hass: HomeAssistant, enable_bluetooth):
+    current = bytes([0x55, 0x59]) + SAMPLE[2:11] + bytes([0, 0])
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=current), hw=0, version=0x59)
+    try:
+        entity = hass.data[DATA_COMPONENT].get_entity("update.atc_000001")
+        entity.hass.data["pvvx_ota"].source._history = parse_history(README)
+        assert "crosses firmware 5.8" not in await entity.async_release_notes()
     finally:
         [c.stop() for c in ctx]
