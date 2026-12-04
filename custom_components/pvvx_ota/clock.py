@@ -35,7 +35,7 @@ MAX_STEP = NOMINAL_STEP + 32767  # ... +2048 ppm
 TICKS_PER_PPM = NOMINAL_STEP // 1_000_000
 LAST_SET_MIN = 0x60000000  # a ``last_set`` below this is not a date (TelinkMiFlasher's test)
 DRIFT_MIN_ELAPSED = 24 * 3600.0  # seconds between the set and the read that measures the drift (TelinkMiFlasher: 3 h)
-DRIFT_MIN_OFFSET = 5.0  # seconds: a smaller offset is within the quantization and timing noise of both clocks
+DRIFT_MIN_OFFSET = 10.0  # seconds: the offset is measured to about +-1.5 s (whole-second counting plus BLE timing), so at 10 s the correction is off by at most ~15 %; below it the window keeps growing
 DRIFT_MAX_PPM = 500.0  # a crystal does not drift more: such a measurement is a restart, a manual set, a broken link or a wrong baseline
 DRIFT_MIN_INTERVAL = 24 * 3600.0  # at most one adjustment attempt per sensor and day
 

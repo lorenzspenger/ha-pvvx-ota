@@ -28,7 +28,7 @@ async def test_unconfirmed_step_write_counts_as_changed(fail_on, caplog):
     caplog.set_level(logging.DEBUG)
     day2 = 2 * 86400
     now = datetime.fromtimestamp(SET0 + day2, UTC)
-    reading = clk.DeviceTime(SET0 + day2 + 9, SET0)
+    reading = clk.DeviceTime(SET0 + day2 + 12, SET0)
     calls = []
 
     async def fake_send(client, payload, cmd, timeout):
