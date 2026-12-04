@@ -13,7 +13,7 @@ from .test_config import enable, ent
 async def test_the_drift_sensor_is_a_disabled_diagnostic_without_a_value(
     hass: HomeAssistant, enable_bluetooth, freezer
 ):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=100.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=200.0)
     try:
         eid = ent(hass, "sensor", "clock_drift")
         reg = er.async_get(hass).async_get(eid)
@@ -27,14 +27,14 @@ async def test_the_drift_sensor_is_a_disabled_diagnostic_without_a_value(
 async def test_the_value_follows_a_measurement_without_a_connection_of_its_own(
     hass: HomeAssistant, enable_bluetooth, freezer
 ):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=100.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=200.0)
     try:
         eid = ent(hass, "sensor", "clock_drift")
         await enable(hass, eid)
         assert hass.states.get(eid).state == "unknown"  # nothing measured yet
         await sim.read(hass, 25)
         state = hass.states.get(eid)
-        assert state.state == "100.0" and state.attributes["unit_of_measurement"] == "ppm"
+        assert state.state == "200.0" and state.attributes["unit_of_measurement"] == "ppm"
         assert state.attributes["state_class"] == "measurement"
         assert state.attributes["window_hours"] == 25.0 and state.attributes["step_changed"] is True
         assert state.attributes["tick_step_delta"] == sim.client.tick_step - 16_000_000 != 0
@@ -54,7 +54,7 @@ async def test_the_value_follows_a_measurement_without_a_connection_of_its_own(
 
 
 async def test_the_value_is_restored_after_a_restart(hass: HomeAssistant, enable_bluetooth, freezer):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=100.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=200.0)
     try:
         eid = ent(hass, "sensor", "clock_drift")
         await enable(hass, eid)
@@ -76,7 +76,7 @@ async def test_the_value_is_restored_after_a_restart(hass: HomeAssistant, enable
 
 
 async def test_a_board_without_last_set_gets_the_entity_but_no_value(hass: HomeAssistant, enable_bluetooth, freezer):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=100.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=200.0)
     try:
         sim.client.last_set = None  # no TIME_ADJUST: nothing to measure
         eid = ent(hass, "sensor", "clock_drift")

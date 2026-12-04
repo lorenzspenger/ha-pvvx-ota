@@ -257,13 +257,13 @@ def utc_at(local_epoch_seconds):
 
 def test_drift_arithmetic():
     day2 = 2 * 86400
-    reading = clk.DeviceTime(SET0 + day2 + 9, SET0)  # the sensor counted 9 s more than really passed
+    reading = clk.DeviceTime(SET0 + day2 + 12, SET0)  # the sensor counted 12 s more than really passed
     d = clk.measure_drift(reading, utc_at(SET0 + day2), UTC)
-    assert d is not None and d.problem is None and d.elapsed_s == day2 and d.offset_s == 9
-    assert round(d.ppm, 2) == 52.08
+    assert d is not None and d.problem is None and d.elapsed_s == day2 and d.offset_s == 12
+    assert round(d.ppm, 2) == 69.44
     # TelinkMiFlasher: new_step = old_step * device_period / real_period
-    assert clk.corrected_step(16_000_000, d) == round(16_000_000 * (day2 + 9) / day2) == 16_000_833
-    assert clk.corrected_step(16_000_100, d) == round(16_000_100 * (day2 + 9) / day2)
+    assert clk.corrected_step(16_000_000, d) == round(16_000_000 * (day2 + 12) / day2) == 16_001_111
+    assert clk.corrected_step(16_000_100, d) == round(16_000_100 * (day2 + 12) / day2)
     assert clk.build_step_write(16_000_833) == bytes([0x24]) + (833).to_bytes(2, "little", signed=True)
     assert clk.build_step_write(15_999_000) == bytes([0x24]) + (-1000).to_bytes(2, "little", signed=True)
     assert clk.parse_step(bytes([0x24]) + (16_000_833).to_bytes(4, "little")) == 16_000_833
@@ -278,11 +278,11 @@ def test_drift_arithmetic():
     assert clk.measure_drift(clk.DeviceTime(5, 0x5FFFFFFF), utc_at(SET0 + day2), UTC) is None
     assert clk.measure_drift(clk.DeviceTime(SET0 + day2, None), utc_at(SET0 + day2), UTC) is None
     assert (
-        clk.measure_drift(clk.DeviceTime(SET0 + 86400 + 9, SET0), utc_at(SET0 + 86399), UTC) is None
+        clk.measure_drift(clk.DeviceTime(SET0 + 86400 + 12, SET0), utc_at(SET0 + 86399), UTC) is None
     )  # younger than 24 h
-    assert clk.measure_drift(clk.DeviceTime(SET0 + 86400 + 9, SET0), utc_at(SET0 + 86400), UTC) is not None
+    assert clk.measure_drift(clk.DeviceTime(SET0 + 86400 + 12, SET0), utc_at(SET0 + 86400), UTC) is not None
     assert (
-        clk.measure_drift(clk.DeviceTime(SET0 + day2 + 4, SET0), utc_at(SET0 + day2), UTC).problem == "offset too small"
+        clk.measure_drift(clk.DeviceTime(SET0 + day2 + 9, SET0), utc_at(SET0 + day2), UTC).problem == "offset too small"
     )
     assert clk.measure_drift(clk.DeviceTime(SET0 + day2 + 200, SET0), utc_at(SET0 + day2), UTC).problem == "implausible"
     assert (
@@ -362,7 +362,7 @@ def test_a_set_inside_the_repeated_hour_is_rejected_not_misread():
 class Drifting:
     """A sensor whose crystal runs fast, with a host clock the test moves (the fake follows it)."""
 
-    def __init__(self, ppm=50.0, start=None):
+    def __init__(self, ppm=150.0, start=None):
         self.now = [NOW_UTC.timestamp() if start is None else start]
         self.client = FakeClient(cfg=SAMPLE)
         self.client.time_source = lambda: self.now[0]
@@ -428,7 +428,7 @@ async def test_nothing_happens_before_24_hours_even_when_the_clock_is_11_s_off(
 async def test_the_drift_is_measured_after_24_hours_across_connections_in_between(
     hass: HomeAssistant, enable_bluetooth, freezer
 ):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=100.0)  # 8.6 s per day
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=200.0)  # 17 s per day
     try:
         n = len(sim.client.time_writes)
         for hours in (8, 8):
@@ -483,11 +483,11 @@ async def test_a_board_without_last_set_keeps_the_old_5_second_rule(hass: HomeAs
 
 async def test_a_measured_drift_adjusts_the_tick_step(hass: HomeAssistant, enable_bluetooth, freezer, caplog):
     caplog.set_level("INFO", logger="custom_components.pvvx_ota")
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=50.0)  # +50 ppm: 4.3 s fast per day
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=150.0)  # +150 ppm: 13 s fast per day
     try:
         await sim.read(hass, 49)  # 8.8 s ahead
         # 16 ticks per ppm: 50 ppm = 800 ticks (the integer second readings may be a second off)
-        assert 700 <= sim.client.tick_step - 16_000_000 <= 900
+        assert 2200 <= sim.client.tick_step - 16_000_000 <= 2500
         assert [c[0] for c in sim.client.step_commands] == [0x24, 0x24, 0x24]  # read, write, read-back
         assert "ppm over 49.0 h, tick step 16000000 -> 160" in caplog.text
         last = entry.runtime_data.drift.last
@@ -501,7 +501,7 @@ async def test_a_measured_drift_adjusts_the_tick_step(hass: HomeAssistant, enabl
 
 
 async def test_the_second_round_is_exact(hass: HomeAssistant, enable_bluetooth, freezer):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=50.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=150.0)
     try:
         await sim.read(hass, 48)
         step = sim.client.tick_step
@@ -515,7 +515,7 @@ async def test_the_second_round_is_exact(hass: HomeAssistant, enable_bluetooth, 
 
 
 async def test_it_survives_a_home_assistant_restart(hass: HomeAssistant, enable_bluetooth, freezer):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=50.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=150.0)
     try:
         assert await hass.config_entries.async_reload(entry.entry_id)  # a new store: nothing in memory
         await hass.async_block_till_done()
@@ -527,7 +527,7 @@ async def test_it_survives_a_home_assistant_restart(hass: HomeAssistant, enable_
 
 
 async def test_a_set_by_another_tool_is_a_valid_baseline(hass: HomeAssistant, enable_bluetooth, freezer):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=50.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=150.0)
     try:
         sim.now[0] += 3600
         sim.client.device_time = sim.target  # someone else sets the right local time ...
@@ -540,7 +540,7 @@ async def test_a_set_by_another_tool_is_a_valid_baseline(hass: HomeAssistant, en
 
 
 async def test_no_adjustment_after_a_sensor_restart(hass: HomeAssistant, enable_bluetooth, freezer):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=50.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=150.0)
     try:
         sim.client.reboot(stale=sim.client.device_time - 1000)  # last_set 0, clock stale
         await sim.read(hass, 50)
@@ -570,7 +570,7 @@ async def test_the_step_is_clamped_to_the_command_range(hass: HomeAssistant, ena
 
 
 async def test_a_sensor_without_the_command_is_not_asked(hass: HomeAssistant, enable_bluetooth, freezer):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=50.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=150.0)
     try:
         sim.client.last_set = None  # 4 byte clock replies: no TIME_ADJUST in this build
         await sim.read(hass, 50)
@@ -580,7 +580,7 @@ async def test_a_sensor_without_the_command_is_not_asked(hass: HomeAssistant, en
 
 
 async def test_the_option_switches_the_calibration_off(hass: HomeAssistant, enable_bluetooth, freezer):
-    sim, entry, ctx = await drift_setup(hass, freezer, options={CONF_AUTO_CLOCK_SYNC: False}, ppm=50.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, options={CONF_AUTO_CLOCK_SYNC: False}, ppm=150.0)
     try:
         await sim.read(hass, 50)
         assert sim.client.step_commands == []
@@ -589,7 +589,7 @@ async def test_the_option_switches_the_calibration_off(hass: HomeAssistant, enab
 
 
 async def test_a_read_back_mismatch_is_logged_and_not_retried(hass: HomeAssistant, enable_bluetooth, freezer, caplog):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=32.0)  # 5.6 s after 49 h: measured, not set
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=70.0)  # 12 s after 49 h: measured, not set
     try:
         sim.client.step_ignored = True  # answered, not kept
         await sim.read(hass, 49)
@@ -605,7 +605,7 @@ async def test_a_read_back_mismatch_is_logged_and_not_retried(hass: HomeAssistan
 
 async def test_no_answer_to_the_step_command_is_not_fatal(hass: HomeAssistant, enable_bluetooth):
     # real time: the reply timeout must really elapse
-    sim = Drifting(ppm=50.0, start=time.time())
+    sim = Drifting(ppm=150.0, start=time.time())
     started = list(sim.patches())
     for p in started:
         p.start()
@@ -621,10 +621,10 @@ async def test_no_answer_to_the_step_command_is_not_fatal(hass: HomeAssistant, e
 
 
 async def test_a_step_outside_the_range_is_left_alone(hass: HomeAssistant, enable_bluetooth, freezer):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=50.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=150.0)
     try:
         sim.client.tick_step = 24_000_000  # not a 16 MHz timer
-        sim.client.crystal_ppm = 500_075.0  # a 24 MHz timer 50 ppm fast, so the drift itself is plausible
+        sim.client.crystal_ppm = 500_225.0  # a 24 MHz timer 150 ppm fast, so the drift itself is plausible
         await sim.read(hass, 49)
         assert len(sim.client.step_commands) == 1 and entry.runtime_data.drift.last["result"] == "unexpected step"
     finally:
@@ -645,7 +645,7 @@ async def test_a_step_already_at_the_limit_is_not_written(hass: HomeAssistant, e
 async def test_a_step_stored_as_something_else_sets_the_clock_again(
     hass: HomeAssistant, enable_bluetooth, freezer, caplog
 ):
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=50.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=150.0)
     try:
         sim.client.step_stores = 16_000_123
         await sim.read(hass, 49)
@@ -657,7 +657,7 @@ async def test_a_step_stored_as_something_else_sets_the_clock_again(
 
 async def test_the_set_value_is_taken_at_the_write_not_at_the_read(hass: HomeAssistant, enable_bluetooth, freezer):
     """Time passes inside the drift check (the 0x24 operations): the clock is set to the time of the write."""
-    sim, entry, ctx = await drift_setup(hass, freezer, ppm=100.0)
+    sim, entry, ctx = await drift_setup(hass, freezer, ppm=200.0)
     try:
         sim.client.on_clock_command = lambda req: sim.now.__setitem__(0, sim.now[0] + 3) if req[:1] == b"\x24" else None
         await sim.read(hass, 49)

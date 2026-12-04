@@ -877,8 +877,15 @@ class ConfigStore:
                 pass
         if self._pending and (self._flush is None or self._flush.done()):
             self._flush = self.hass.async_create_task(self._flush_batch())
+            self._flush.add_done_callback(self._flush_done)
         if self._flush is not None:
             await asyncio.shield(self._flush)
+
+    def _flush_done(self, task: asyncio.Task[None]) -> None:
+        """Retrieve the flush task's exception: when every caller waiting for it was cancelled (a service call that timed
+        out), nobody else would, and asyncio logs "Task exception was never retrieved". Callers still waiting get it raised."""
+        if not task.cancelled() and (err := task.exception()) is not None:
+            _LOGGER.debug("%s: batched write failed: %s", self.name, err)
 
     async def _flush_batch(self) -> None:
         await asyncio.sleep(BATCH_WINDOW)

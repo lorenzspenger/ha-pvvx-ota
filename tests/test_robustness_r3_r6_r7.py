@@ -28,7 +28,7 @@ async def test_unconfirmed_step_write_counts_as_changed(fail_on, caplog):
     caplog.set_level(logging.DEBUG)
     day2 = 2 * 86400
     now = datetime.fromtimestamp(SET0 + day2, UTC)
-    reading = clk.DeviceTime(SET0 + day2 + 9, SET0)
+    reading = clk.DeviceTime(SET0 + day2 + 12, SET0)
     calls = []
 
     async def fake_send(client, payload, cmd, timeout):
@@ -123,3 +123,60 @@ async def test_idle_sensor_reloads_at_once(setup, monkeypatch):  # noqa: F811
     monkeypatch.setattr(hass.config_entries, "async_schedule_reload", lambda eid: reloads.append(eid))
     store.async_reload_when_idle(lambda: True)
     assert reloads == [entry.entry_id]
+
+
+# -- the flush task of a cancelled caller ---------------------------------------------------------------
+
+
+async def test_failed_write_of_a_cancelled_caller_leaves_no_unretrieved_exception(setup, monkeypatch):  # noqa: F811
+    import gc
+
+    from homeassistant.exceptions import HomeAssistantError
+
+    hass, client, entry, store = setup
+    gate = asyncio.Event()
+
+    async def failing_write(changes):
+        await gate.wait()
+        raise HomeAssistantError("connection lost")
+
+    monkeypatch.setattr(store, "_write", failing_write)
+    reported = []
+    asyncio.get_running_loop().set_exception_handler(lambda _loop, ctx: reported.append(ctx))
+    caller = asyncio.create_task(store.async_request({"screen_off": 1}))
+    await asyncio.sleep(0.2)  # the batch is on its way (BATCH_WINDOW is short in the tests)
+    caller.cancel()  # e.g. the service call timed out
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    gate.set()
+    await hass.async_block_till_done()
+    flush, store._flush = store._flush, None
+    assert flush is not None and flush.done()
+    del flush
+    gc.collect()  # asyncio reports an unretrieved exception when the task is garbage collected
+    assert not [c for c in reported if "never retrieved" in c.get("message", "")]
+
+
+# -- the text of a timeout names the command ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("expect", "text"),
+    [(0x55, "version request"), (0x23, "clock request"), (0x24, "tick step request")],
+)
+async def test_timeout_text_names_the_command(expect, text):
+    from custom_components.pvvx_ota import ota
+    from custom_components.pvvx_ota.ota import NotPvvxError
+
+    class Silent:
+        async def start_notify(self, *_a):
+            pass
+
+        async def stop_notify(self, *_a):
+            pass
+
+        async def write_gatt_char(self, *_a, **_k):
+            pass
+
+    with pytest.raises(NotPvvxError, match=f"no answer to the {text}"):
+        await ota.send_command(Silent(), bytes([expect]), expect, timeout=0.01)
