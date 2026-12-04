@@ -31,7 +31,7 @@ When you add a PIN sensor and it refuses the first read, the flow asks for the P
 
 The *could not be paired with its PIN* repair issue is removed when the sensor is set up (also without a PIN) and when its entry is deleted.
 
-When the sensor's entry is removed from Home Assistant, the integration calls the proxy's `forget_pvvx` action (package from v0.23.0-beta.3) so that the bond does not stay in the proxy's flash and in the sensor's small bond table. A proxy with an older package has no such action: the bond stays until you update the package or erase the proxy's flash, and the integration logs that at INFO.
+When the sensor's entry is removed from Home Assistant, the integration calls the proxy's `forget_pvvx` action (package from v0.23.0-beta.3) so that the bond does not stay in the proxy's flash and in the sensor's small bond table. The call runs in the background and, if the proxy is pairing at that moment, waits up to 95 s for it to finish (the package ignores the action while it is busy); if the proxy is still busy then, the action is not called and the log says the bond stays on the proxy. A proxy with an older package has no such action: the bond stays until you update the package or erase the proxy's flash, and the integration logs that at INFO.
 
 ### Experimental rescue: `pvvx_clear_pin`
 

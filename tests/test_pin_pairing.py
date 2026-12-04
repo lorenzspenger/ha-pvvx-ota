@@ -5,7 +5,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import SOURCE_BLUETOOTH
@@ -1068,6 +1068,73 @@ async def test_an_older_package_without_the_action_leaves_the_bond_and_says_so(h
     assert str(SECRET_PIN) not in caplog.text
 
 
+def forget_proxy(hass, busy_state):
+    """A bonded proxy with the forget action; busy_state None = its package has no pairer-busy entity."""
+    calls: list[ServiceCall] = []
+
+    async def handler(call: ServiceCall):
+        calls.append(call)
+
+    hass.services.async_register("esphome", "proxy_1_forget_pvvx", handler)
+    if busy_state is not None:
+        entity_id = proxy_with_busy_entity(hass)
+        hass.states.async_set(entity_id, busy_state)
+    else:
+        entity_id = None
+    return calls, entity_id, SimpleNamespace(name="proxy-1 (AA:BB:CC:DD:EE:FF)", source=PROXY)
+
+
+async def test_forget_waits_for_a_busy_pairer_then_calls(hass: HomeAssistant):
+    calls, busy, scanner = forget_proxy(hass, "on")
+
+    async def pairer():
+        await asyncio.sleep(0.3)
+        assert not calls  # not called while busy
+        hass.states.async_set(busy, "off")
+
+    task = hass.async_create_task(pairer())
+    with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
+        assert await pairing.async_forget_bond(hass, MAC, PROXY) is True
+    await task
+    assert [dict(c.data) for c in calls] == [{"mac": MAC}]
+
+
+async def test_forget_does_not_call_a_pairer_that_stays_busy(hass: HomeAssistant, monkeypatch, caplog):
+    monkeypatch.setattr(pairing, "PAIR_BUSY_TIMEOUT", 0.1)
+    calls, _busy, scanner = forget_proxy(hass, "on")
+    with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
+        assert await pairing.async_forget_bond(hass, MAC, PROXY) is False
+    assert calls == []
+    assert "stays on it" in caplog.text and "WARNING" in caplog.text
+
+
+async def test_forget_calls_at_once_without_a_busy_entity_or_when_it_is_unavailable(hass: HomeAssistant):
+    calls, _busy, scanner = forget_proxy(hass, None)
+    with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
+        assert await pairing.async_forget_bond(hass, MAC, PROXY) is True
+    assert len(calls) == 1
+    calls.clear()
+    busy = proxy_with_busy_entity(hass)
+    hass.states.async_set(busy, "unavailable")
+    with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
+        assert await pairing.async_forget_bond(hass, MAC, PROXY) is True
+    assert len(calls) == 1
+
+
+async def test_removing_an_entry_does_not_wait_for_a_busy_pairer(hass: HomeAssistant):
+    calls, busy, scanner = forget_proxy(hass, "on")
+    entry = bonded_entry(hass)
+    with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
+        assert await asyncio.wait_for(hass.config_entries.async_remove(entry.entry_id), 5)
+        assert calls == []  # removal returned while the forget still waits
+        hass.states.async_set(busy, "off")
+        for _ in range(40):  # a background task is not awaited by async_block_till_done
+            if calls:
+                break
+            await asyncio.sleep(0.1)
+    assert [dict(c.data) for c in calls] == [{"mac": MAC}]
+
+
 async def test_forgetting_survives_a_missing_proxy_and_a_failing_call(hass: HomeAssistant):
     assert await pairing.async_forget_bond(hass, MAC, PROXY) is False  # no such scanner
     hass.services.async_register("esphome", "proxy_1_forget_pvvx", AsyncMock(side_effect=RuntimeError("boom")))
@@ -1079,7 +1146,7 @@ async def test_forgetting_survives_a_missing_proxy_and_a_failing_call(hass: Home
 async def test_a_sensor_without_a_bond_calls_nothing_on_removal(hass: HomeAssistant):
     entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, title="ATC", data={CONF_ADDRESS: MAC, CONF_VERSION: 0x59})
     entry.add_to_hass(hass)
-    with patch.object(pairing, "async_forget_bond") as forget:
+    with patch("custom_components.pvvx_ota.async_forget_bond_later") as forget:
         assert await hass.config_entries.async_remove(entry.entry_id)
     forget.assert_not_called()
 
@@ -1144,14 +1211,14 @@ async def test_set_pin_on_a_bonded_entry_that_cannot_pair_again_raises_the_issue
 
 async def test_clearing_the_pin_of_a_bonded_entry_forgets_the_bond(hass: HomeAssistant, enable_bluetooth):
     entry, client, ctx = await pin_store(hass, bonded=True)
-    forget = AsyncMock(return_value=True)
+    forget = MagicMock()
     try:
         entry.runtime_data._issue("pin_bond_lost")
-        with patch("custom_components.pvvx_ota.store.async_forget_bond", forget):
+        with patch("custom_components.pvvx_ota.store.async_forget_bond_later", forget):
             res = await entry.runtime_data.async_set_pin(0)
         assert res == {"pin_set": False} and client.pin == 0
         assert not {CONF_PIN, CONF_PIN_BONDED, CONF_BONDED_SCANNER} & set(entry.data)
-        forget.assert_awaited_once_with(hass, MAC, PROXY)
+        forget.assert_called_once_with(hass, MAC, PROXY)
         assert issue(hass, entry, "pin_bond_lost") is None and issue(hass, entry, "pin_set") is None
     finally:
         [c.stop() for c in ctx]
@@ -1170,10 +1237,10 @@ async def test_set_pin_on_an_unbonded_entry_raises_pin_set_and_clearing_removes_
         assert res == {"pin_set": True} and CONF_PIN not in entry.data and CONF_PIN_BONDED not in entry.data
         assert issue(hass, entry, "pin_set") is not None
         repair.assert_not_awaited()
-        with patch("custom_components.pvvx_ota.store.async_forget_bond", AsyncMock()) as forget:
+        with patch("custom_components.pvvx_ota.store.async_forget_bond_later", MagicMock()) as forget:
             await entry.runtime_data.async_set_pin(0)
         assert issue(hass, entry, "pin_set") is None
-        forget.assert_not_awaited()
+        forget.assert_not_called()
     finally:
         [c.stop() for c in ctx]
 

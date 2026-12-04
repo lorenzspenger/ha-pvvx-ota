@@ -317,11 +317,39 @@ async def async_repair(hass: HomeAssistant, address: str, source: str, pin: int)
     return True
 
 
+async def _wait_until_not_busy(hass: HomeAssistant, entity_id: str) -> bool:
+    """True once the pairer-busy entity is not ON (unknown and unavailable count as idle), False if it is still ON after
+    ``PAIR_BUSY_TIMEOUT``."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + PAIR_BUSY_TIMEOUT
+    while True:
+        state = hass.states.get(entity_id)
+        if state is None or state.state != "on":
+            return True
+        if loop.time() >= deadline:
+            return False
+        await asyncio.sleep(0.5)
+
+
+@callback
+def async_forget_bond_later(hass: HomeAssistant, address: str, source: str) -> None:
+    """Run ``async_forget_bond`` as a background task of Home Assistant (not of a config entry: the entry may already be gone)
+    and return at once. The forget may have to wait up to
+    ``PAIR_BUSY_TIMEOUT`` for a pairing on the proxy to end, which neither entry removal nor clearing the PIN may block on.
+    Both callers ignore the result (best effort), so nothing is lost by not awaiting it."""
+    hass.async_create_background_task(async_forget_bond(hass, address, source), f"pvvx_ota forget bond {address}")
+
+
 async def async_forget_bond(hass: HomeAssistant, address: str, source: str) -> bool:
     """Ask the proxy ``source`` (the one that holds the bond) to forget its bond with the sensor, when its package offers the
     ``forget_pvvx`` action (v0.23.0-beta.3 and later; an older package has no such action and keeps the bond, see
     docs/pin-sensors.md). Best effort: True only if the call went through. The proxy need not hear the sensor, so it is
-    found among the Bluetooth scanners, not among the ones that hear it."""
+    found among the Bluetooth scanners, not among the ones that hear it.
+
+    The package's ``forget_pvvx`` returns silently while the proxy's pairer is busy, so the call waits (at most
+    ``PAIR_BUSY_TIMEOUT``) until the *pvvx pairer busy* entity is OFF; a proxy without that entity is called at once. If it
+    stays busy the action is not called and the bond stays on the proxy. Use ``async_forget_bond_later`` where the wait
+    must not block."""
     for scanner in bluetooth.async_current_scanners(hass):
         if str(getattr(scanner, "source", "")).upper() != source.upper():
             continue
@@ -331,6 +359,15 @@ async def async_forget_bond(hass: HomeAssistant, address: str, source: str) -> b
                 "The proxy %s offers no %s action (older pairing package): the bond of %s stays on it",
                 scanner.name,
                 FORGET_ACTION,
+                address,
+            )
+            return False
+        busy = busy_entity(hass, node_name(str(getattr(scanner, "name", "") or "")))
+        if busy is not None and not await _wait_until_not_busy(hass, busy):
+            _LOGGER.warning(
+                "The proxy %s was still pairing after %.0f s: the bond of %s stays on it",
+                scanner.name,
+                PAIR_BUSY_TIMEOUT,
                 address,
             )
             return False

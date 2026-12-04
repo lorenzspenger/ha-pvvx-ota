@@ -17,7 +17,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_BONDED_SCANNER, CONF_PIN_BONDED, DOMAIN, FIRST_READ_STAGGER
 from .errors import not_ready
-from .pairing import async_forget_bond, async_watch_package_version
+from .pairing import async_forget_bond_later, async_watch_package_version
 from .shared import PvvxConfigEntry, Shared, get_shared
 from .store import ConfigStore
 from .update import async_register_services
@@ -110,7 +110,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: PvvxConfigEntry) -> Non
         ir.async_delete_issue(hass, DOMAIN, f"flash_failed_{entry.data[CONF_ADDRESS]}")
         ir.async_delete_issue(hass, DOMAIN, f"pin_pairing_failed_{entry.data[CONF_ADDRESS]}")
     if entry.data.get(CONF_PIN_BONDED) and entry.data.get(CONF_BONDED_SCANNER) and entry.data.get(CONF_ADDRESS):
-        await async_forget_bond(hass, entry.data[CONF_ADDRESS], entry.data[CONF_BONDED_SCANNER])
+        async_forget_bond_later(hass, entry.data[CONF_ADDRESS], entry.data[CONF_BONDED_SCANNER])
     if not [e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != entry.entry_id]:
         for domain, issue_id in list(ir.async_get(hass).issues):
             if domain == DOMAIN and issue_id.startswith("pairing_package_outdated_"):
