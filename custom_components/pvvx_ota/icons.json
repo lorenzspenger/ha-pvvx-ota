@@ -26,6 +26,7 @@
       "screen_off": {"default": "mdi:monitor-off"},
       "longrange": {"default": "mdi:radio-tower"},
       "bt5phy": {"default": "mdi:bluetooth"},
+      "lp_measures": {"default": "mdi:battery-heart-variant"},
       "beta_firmware": {"default": "mdi:test-tube"},
       "x100": {"default": "mdi:decimal"},
       "time_am_pm": {"default": "mdi:clock-time-four-outline"},

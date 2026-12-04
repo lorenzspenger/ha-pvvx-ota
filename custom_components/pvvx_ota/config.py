@@ -76,6 +76,7 @@ FIELDS: dict[str, Field] = {
         Field("rf_tx_power", RF),
         Field("adv_type", FLG, 0x03),  # 0 atc1441, 1 custom (pvvx), 2 mi, 3 BTHome
         Field("adv_crypto", FLG2, 0x08),  # protected: only with a key, via set_encryption
+        Field("lp_measures", FLG, 0x80),  # sensor measurements in low power mode (firmware default on)
         Field("bt5phy", FLG2, 0x20),
         Field("longrange", FLG2, 0x40),
         # display bits, see DISPLAY_BY_HW for which board may use which key

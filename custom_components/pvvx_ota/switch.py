@@ -27,6 +27,7 @@ SWITCHES = {
     "show_weekday": False,
     "longrange": False,
     "bt5phy": False,
+    "lp_measures": False,
 }
 # entity key -> config field when they differ: the sensor stores "weekday hidden", the switch says "show weekday"
 FIELD_OF = {"show_weekday": "not_day_of_week"}

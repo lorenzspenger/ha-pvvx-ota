@@ -13,7 +13,7 @@ Names and ids below are exactly what the code uses.
   * update: `firmware`
   * number: `adv_interval`, `measure_interval`, `temp_offset`, `humi_offset`
   * select: `rf_tx_power`, `temp_unit_display`, `smiley`, `adv_type`, `screen_type`
-  * switch: `show_battery`, `comfort_smiley`, `screen_off`, `longrange`, `bt5phy`, `beta_firmware`, `x100`, `time_am_pm`, `date_ddmm`, `show_weekday`
+  * switch: `show_battery`, `comfort_smiley`, `screen_off`, `longrange`, `bt5phy`, `lp_measures`, `beta_firmware`, `x100`, `time_am_pm`, `date_ddmm`, `show_weekday`
   * button: `refresh_config`, `reflash_firmware`, `restore_config`, `reset_defaults`, `reboot_sensor`, `sync_clock`
   * sensor: `hw_ver`
 * The option ids (state values) of each select:

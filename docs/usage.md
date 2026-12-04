@@ -50,6 +50,7 @@ Which settings entities exist depends on the firmware version and board stored i
 | TX power | select | off | A subset of the firmware's levels; a current value that is not listed shows as `raw_N` and is never changed. Levels above +3.01 dBm (+5.13, +7.79 and +10.46) feed the radio straight from the battery (VBAT mode); on a board that runs from a coin cell (LYWSD03MMC, MHO-C401, CGG1, MJWSD05MMC) a read with such a value raises the *TX power may be too high for the coin cell* issue, also when it was set with another tool. Choose +3.01 dBm or lower, or Ignore the issue if the sensor has an external supply. The options stay selectable and the issue clears once a read shows a lower level |
 | Advertising type | select | off | See *Settings that can lock you out* |
 | Long range PHY, BT5 PHY | switch | off | See *Settings that can lock you out* |
+| Low power measurements | switch | off | pvvx's low-power measurement mode (`lp_measures`, on in the firmware defaults): on, the sensor chip measures in the background and its result is read at the next cycle, which saves current; off, the sensor wakes up to read the result right after the measurement (the SCD41 CO2 sensor measures every 30 s instead of every 5 s when on). SHTC3 boards always run with it off |
 | Hardware version id | sensor | off | The hardware version byte of the configuration block (diagnostic, read only) |
 | Clock drift | sensor | off | The drift in ppm of the last clock drift measurement (diagnostic, see *Clock drift calibration*) |
 

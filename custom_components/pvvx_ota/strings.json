@@ -531,6 +531,9 @@
       "bt5phy": {
         "name": "BT5 PHY"
       },
+      "lp_measures": {
+        "name": "Low power measurements"
+      },
       "beta_firmware": {
         "name": "Beta firmware"
       },

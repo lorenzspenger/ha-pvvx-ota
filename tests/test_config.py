@@ -63,7 +63,28 @@ def test_short_or_garbled_block_refused():
         cfg.apply(b"\x00" + SAMPLE[1:], {"adv_interval": 20}, hw_id=10)
 
 
-GENERIC = {"adv_interval", "measure_interval", "rf_tx_power", "adv_type", "adv_crypto", "bt5phy", "longrange"}
+def test_lp_measures_field_is_bit_0x80_of_flg_on_every_verified_version():
+    assert cfg.FIELDS["lp_measures"].index == cfg.FLG and cfg.FIELDS["lp_measures"].mask == 0x80
+    assert "lp_measures" not in cfg.PROTECTED and not cfg.FIELDS["lp_measures"].display
+    for ver in (0x42, 0x48, 0x55, 0x59):
+        assert "lp_measures" in cfg.capabilities_for(ver, 10)
+    raw = bytes([0x55, 0x59, 0x23]) + SAMPLE[3:]
+    assert cfg.get(raw, "lp_measures") == 0 and cfg.get(SAMPLE, "lp_measures") == 1
+    assert payload_diff(SAMPLE, cfg.apply(SAMPLE, {"lp_measures": 0}, hw_id=10)) == {2: (0xA3, 0x23)}
+    assert payload_diff(raw, cfg.apply(raw, {"lp_measures": 1}, hw_id=10)) == {2: (0x23, 0xA3)}
+    assert cfg.snapshot(SAMPLE, 10)["lp_measures"] == 1
+
+
+GENERIC = {
+    "adv_interval",
+    "measure_interval",
+    "rf_tx_power",
+    "adv_type",
+    "adv_crypto",
+    "bt5phy",
+    "longrange",
+    "lp_measures",
+}
 LY_DISPLAY = {"comfort_smiley", "temp_f", "show_battery", "smiley", "screen_off"}
 MJ_DISPLAY = {"comfort_smiley", "x100", "temp_f", "time_am_pm", "screen_type", "screen_off", "not_day_of_week"}
 # MJWSD05MMC (hw 9) block: flg 0xA3 = lp_measures | time_am_pm | BTHome; flg2 0x61 = longrange | bt5phy | screen_type 1;
@@ -601,6 +622,7 @@ async def test_only_update_and_restore_are_enabled_by_default(hass: HomeAssistan
             ("select", "adv_type"),
             ("switch", "longrange"),
             ("switch", "bt5phy"),
+            ("switch", "lp_measures"),
             ("button", "reset_defaults"),
             ("sensor", "hw_ver"),
             ("number", "adv_interval"),
@@ -691,6 +713,21 @@ async def test_phy_switches_write_only_their_bits(hass: HomeAssistant, enable_bl
             "switch", "turn_on", {"entity_id": ent(hass, "switch", "longrange")}, blocking=True
         )
         assert client.cfg[3] == SAMPLE[3] | 0x40 and client.cfg[2] == SAMPLE[2] and client.cfg[4:] == SAMPLE[4:]
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_lp_measures_switch_writes_only_bit_0x80(hass: HomeAssistant, enable_bluetooth, fast_batch):
+    client = FakeClient(cfg=SAMPLE)
+    entry, calls, ctx = await setup_cfg_entry(hass, client)
+    try:
+        eid = ent(hass, "switch", "lp_measures")
+        await enable(hass, eid)
+        assert hass.states.get(eid).state == "on"  # SAMPLE flg 0xA3 has bit 0x80 set
+        await hass.services.async_call("switch", "turn_off", {"entity_id": eid}, blocking=True)
+        assert client.cfg[2] == SAMPLE[2] & ~0x80 and client.cfg[3:] == SAMPLE[3:] and client.cfg[:2] == SAMPLE[:2]
+        await hass.services.async_call("switch", "turn_on", {"entity_id": eid}, blocking=True)
+        assert client.cfg == SAMPLE
     finally:
         [c.stop() for c in ctx]
 

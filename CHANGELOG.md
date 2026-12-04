@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **New switch *Low power measurements*:** pvvx's low-power measurement mode can now be switched on or off.
 - **Update dialog:** when the offered firmware crosses 5.8, the release notes say what is carried over and what returns to its defaults.
 - **Flashes across 5.7/5.8** now also carry over connect latency, LCD refresh, averaging and the other settings stored in the configuration block (from firmware 5.1 on also the advertising delay and the advertising count); only the comfort, trigger and reed-switch settings and the device name return to their defaults.
 

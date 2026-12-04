@@ -531,6 +531,9 @@
       "bt5phy": {
         "name": "BT5-PHY"
       },
+      "lp_measures": {
+        "name": "Messungen im Energiesparmodus"
+      },
       "beta_firmware": {
         "name": "Beta-Firmware"
       },

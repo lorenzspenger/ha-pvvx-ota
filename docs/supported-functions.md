@@ -11,7 +11,7 @@ Back to the [README](../README.md). Every sensor is one config entry. Its entiti
 | button | Sync clock, Reboot sensor, Reflash firmware, Reset settings to defaults | no |
 | number | Advertising interval, Measure interval, Temperature offset, Humidity offset | no |
 | select | TX power, Display temperature unit, Smiley, Display content, Advertising type | no |
-| switch | Beta firmware, Show battery, Comfort smiley, Screen off, Two decimals, 12-hour clock, Date as DD/MM, Show weekday, Long range PHY, BT5 PHY | no |
+| switch | Beta firmware, Show battery, Comfort smiley, Screen off, Two decimals, 12-hour clock, Date as DD/MM, Show weekday, Long range PHY, BT5 PHY, Low power measurements | no |
 | sensor | Hardware version id, Clock drift (diagnostic) | no |
 
 Which of them exist depends on the sensor's firmware and board ([supported-devices.md](supported-devices.md)); all except the update entity are in the *Configuration* category (the two sensors are diagnostic entities). Details and notes per entity: [usage.md](usage.md).
