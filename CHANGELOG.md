@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.27.0-beta.4
+
+Git tag `v0.27.0-beta.4`, manifest version `0.27.0b4`.
 
 - **Clock drift:** sensors drifting more than 500 ppm are now corrected too (up to 5000 ppm are accepted); beyond about 2048 ppm the tick step is set to its limit.
 - **Flashes across 5.7/5.8** carry the clock drift correction (tick step) as well.
