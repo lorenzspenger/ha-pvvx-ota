@@ -15,6 +15,7 @@ from typing import Any
 
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -317,6 +318,17 @@ async def async_repair(hass: HomeAssistant, address: str, source: str, pin: int)
     return True
 
 
+def _bonded_again(hass: HomeAssistant, address: str, source: str, exclude_entry_id: str | None) -> bool:
+    """True if an entry of this integration for the sensor is bonded through the proxy ``source``."""
+    return any(
+        e.entry_id != exclude_entry_id
+        and str(e.data.get(CONF_ADDRESS, "")).upper() == address.upper()
+        and e.data.get(CONF_PIN_BONDED)
+        and str(e.data.get(CONF_BONDED_SCANNER, "")).upper() == source.upper()
+        for e in hass.config_entries.async_entries(DOMAIN)
+    )
+
+
 async def _wait_until_not_busy(hass: HomeAssistant, entity_id: str) -> bool:
     """True once the pairer-busy entity is not ON (unknown and unavailable count as idle), False if it is still ON after
     ``PAIR_BUSY_TIMEOUT``."""
@@ -332,15 +344,21 @@ async def _wait_until_not_busy(hass: HomeAssistant, entity_id: str) -> bool:
 
 
 @callback
-def async_forget_bond_later(hass: HomeAssistant, address: str, source: str) -> None:
+def async_forget_bond_later(
+    hass: HomeAssistant, address: str, source: str, exclude_entry_id: str | None = None
+) -> None:
     """Run ``async_forget_bond`` as a background task of Home Assistant (not of a config entry: the entry may already be gone)
     and return at once. The forget may have to wait up to
     ``PAIR_BUSY_TIMEOUT`` for a pairing on the proxy to end, which neither entry removal nor clearing the PIN may block on.
     Both callers ignore the result (best effort), so nothing is lost by not awaiting it."""
-    hass.async_create_background_task(async_forget_bond(hass, address, source), f"pvvx_ota forget bond {address}")
+    hass.async_create_background_task(
+        async_forget_bond(hass, address, source, exclude_entry_id), f"pvvx_ota forget bond {address}"
+    )
 
 
-async def async_forget_bond(hass: HomeAssistant, address: str, source: str) -> bool:
+async def async_forget_bond(
+    hass: HomeAssistant, address: str, source: str, exclude_entry_id: str | None = None
+) -> bool:
     """Ask the proxy ``source`` (the one that holds the bond) to forget its bond with the sensor, when its package offers the
     ``forget_pvvx`` action (v0.23.0-beta.3 and later; an older package has no such action and keeps the bond, see
     docs/pin-sensors.md). Best effort: True only if the call went through. The proxy need not hear the sensor, so it is
@@ -349,7 +367,11 @@ async def async_forget_bond(hass: HomeAssistant, address: str, source: str) -> b
     The package's ``forget_pvvx`` returns silently while the proxy's pairer is busy, so the call waits (at most
     ``PAIR_BUSY_TIMEOUT``) until the *pvvx pairer busy* entity is OFF; a proxy without that entity is called at once. If it
     stays busy the action is not called and the bond stays on the proxy. Use ``async_forget_bond_later`` where the wait
-    must not block."""
+    must not block.
+
+    The forget may run long after it was asked for. If an entry of the same sensor is bonded through the same proxy by then
+    (the PIN was set again, or the sensor was added again with a PIN), that bond is a new one and is left alone. A removed
+    entry may still be listed while its removal runs: pass its id as ``exclude_entry_id``."""
     for scanner in bluetooth.async_current_scanners(hass):
         if str(getattr(scanner, "source", "")).upper() != source.upper():
             continue
@@ -370,6 +392,9 @@ async def async_forget_bond(hass: HomeAssistant, address: str, source: str) -> b
                 PAIR_BUSY_TIMEOUT,
                 address,
             )
+            return False
+        if _bonded_again(hass, address, source, exclude_entry_id):
+            _LOGGER.debug("The bond of %s on %s now belongs to a new pairing: not forgotten", address, scanner.name)
             return False
         try:
             await hass.services.async_call("esphome", service, {"mac": address}, blocking=True)

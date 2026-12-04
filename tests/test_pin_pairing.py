@@ -1135,6 +1135,25 @@ async def test_removing_an_entry_does_not_wait_for_a_busy_pairer(hass: HomeAssis
     assert [dict(c.data) for c in calls] == [{"mac": MAC}]
 
 
+async def test_forget_leaves_a_bond_made_again_during_the_wait(hass: HomeAssistant):
+    calls, busy, scanner = forget_proxy(hass, "on")
+    entry = bonded_entry(hass)  # the sensor was paired again: a new bond through the same proxy
+
+    async def pairer():
+        await asyncio.sleep(0.2)
+        hass.states.async_set(busy, "off")
+
+    task = hass.async_create_task(pairer())
+    with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
+        assert await pairing.async_forget_bond(hass, MAC.lower(), PROXY.lower()) is False
+    await task
+    assert calls == []
+    with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
+        # the entry itself does not count when it is the one being removed
+        assert await pairing.async_forget_bond(hass, MAC, PROXY, entry.entry_id) is True
+    assert len(calls) == 1
+
+
 async def test_forgetting_survives_a_missing_proxy_and_a_failing_call(hass: HomeAssistant):
     assert await pairing.async_forget_bond(hass, MAC, PROXY) is False  # no such scanner
     hass.services.async_register("esphome", "proxy_1_forget_pvvx", AsyncMock(side_effect=RuntimeError("boom")))
