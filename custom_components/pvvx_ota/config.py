@@ -110,12 +110,13 @@ DISPLAY_BY_HW: dict[int, frozenset[str]] = {
     12: _MJWSD05MMC_DISPLAY | {"date_ddmm"},  # MJWSD05MMC (en)
 }
 # Hardware id -> coin cell type, for the boards a coin cell is known to power (pvvx README, "Average power consumption":
-# LYWSD03MMC CR2032, MJWSD05MMC CR2450; MHO-C401 and CGG1 take a CR2032 as well). Only used to warn about a TX power in
+# LYWSD03MMC CR2032, MJWSD05MMC CR2450; the vendor manuals and Xiaomi's pages agree, and the CGG1 manual says CR2430,
+# MHO-C401 is a CR2032 per retailer listings only). Only used to warn about a TX power in
 # VBAT mode, so a board that is not listed (TS0201 and other 2xAAA or external supplies, unknown ids) never warns.
 COIN_CELL_BY_HW: dict[int, str] = {
     **dict.fromkeys((0, 3, 4, 5, 10, 14), "CR2032"),  # LYWSD03MMC
     **dict.fromkeys((1, 8), "CR2032"),  # MHO-C401, MHO-C401 2022
-    **dict.fromkeys((2, 7), "CR2032"),  # CGG1, CGG1 2022
+    **dict.fromkeys((2, 7), "CR2430"),  # CGG1, CGG1 2022
     **dict.fromkeys((9, 12), "CR2450"),  # MJWSD05MMC (ch, en)
 }
 TX_POWER_VANT_BIT = 0x80  # rf_tx_power >= 128: VANT mode (-25.18..+3.01 dBm); below: VBAT mode (+3.23..+10.46 dBm)
