@@ -4,6 +4,7 @@
 
 - **Clock drift:** sensors drifting more than 500 ppm are now corrected too (up to 5000 ppm are accepted); beyond about 2048 ppm the tick step is set to its limit.
 - **Flashes across 5.7/5.8** carry the clock drift correction (tick step) as well.
+- **Pair with PIN** (Reconfigure) and the PIN prompt no longer log a Home Assistant warning about the update listener; they keep working with Home Assistant 2026.12.
 
 ## 0.27.0-beta.3
 

@@ -14,7 +14,14 @@ from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_discovered_service_info,
 )
-from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import (
+    SOURCE_IGNORE,
+    SOURCE_RECONFIGURE,
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -438,15 +445,22 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         self._pairing_ok(address)
         for key in ("pin_set", "pin_bond_lost", "pin_proxy_missing"):
             ir.async_delete_issue(self.hass, DOMAIN, f"{key}_{entry.entry_id}")
-        return self.async_update_reload_and_abort(
+        # Not async_update_reload_and_abort: the update entity has an entry update listener (it does not reload), which HA
+        # reports for that helper (breaks in 2026.12). Same steps, done here.
+        self.hass.config_entries.async_update_entry(
             entry,
-            data_updates={
+            data={
+                **entry.data,
                 CONF_VERSION: ver,
                 CONF_HW_ID: hw,
                 CONF_PIN_BONDED: True,
                 CONF_BONDED_SCANNER: source,
                 CONF_PIN: pin,
             },
+        )
+        self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(
+            reason="reconfigure_successful" if self.source == SOURCE_RECONFIGURE else "reauth_successful"
         )
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

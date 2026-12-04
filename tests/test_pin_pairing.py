@@ -456,6 +456,28 @@ async def test_reconfigure_stores_the_pin_of_a_bonded_sensor(hass: HomeAssistant
     assert entry.data[CONF_PIN] == SECRET_PIN
 
 
+async def test_reconfigure_with_an_update_listener_reloads_without_the_ha_warning(
+    hass: HomeAssistant, enable_bluetooth, caplog
+):
+    """The update entity adds an entry update listener; the flow must not use the HA helper that reports it."""
+    entry = pin_entry(hass)
+    entry.add_update_listener(AsyncMock())
+    r = await entry.start_reconfigure_flow(hass)
+    ctx, _ = connections(Linked(cfg=SAMPLE))
+    with (
+        ctx,
+        patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
+        patch("custom_components.pvvx_ota.config_flow.async_pair", AsyncMock()),
+        patch("custom_components.pvvx_ota.async_setup_entry", return_value=True),
+        patch.object(hass.config_entries, "async_schedule_reload") as reload,
+    ):
+        r = await submit(hass, r["flow_id"], SECRET_PIN)
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_PIN] == SECRET_PIN and entry.data[CONF_ADDRESS] == MAC
+    reload.assert_called_once_with(entry.entry_id)
+    assert "update listener" not in caplog.text
+
+
 async def test_reconfigure_pairs_a_sensor_that_got_its_pin_after_it_was_added(
     hass: HomeAssistant, enable_bluetooth, caplog
 ):
