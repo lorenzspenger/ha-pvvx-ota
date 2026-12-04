@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Flashes across 5.7/5.8** now also carry over connect latency, LCD refresh, averaging and the other settings stored in the configuration block (from firmware 5.1 on also the advertising delay and the advertising count); only the comfort, trigger and reed-switch settings and the device name return to their defaults.
+
 ## 0.27.0-beta.4
 
 Git tag `v0.27.0-beta.4`, manifest version `0.27.0b4`.
