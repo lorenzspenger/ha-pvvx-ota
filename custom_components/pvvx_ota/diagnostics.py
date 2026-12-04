@@ -15,7 +15,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from . import config as cfgmod
-from .const import DOMAIN
+from . import services as servicesmod
+from .const import CONF_SERVICES, DOMAIN
 from .pairing import node_name
 from .shared import PvvxConfigEntry, get_shared
 
@@ -123,6 +124,18 @@ def _decode(raw: bytes | None, hw_id: int | None) -> dict[str, Any] | None:
     return out
 
 
+def _services(entry: PvvxConfigEntry) -> dict[str, Any] | None:
+    stored = entry.data.get(CONF_SERVICES)
+    if not isinstance(stored, dict) or not isinstance(stored.get("bitmap"), int):
+        return {"time_adjust": servicesmod.has_time_adjust(entry)}
+    return {
+        "version": stored.get("version"),
+        "bitmap": f"0x{stored['bitmap']:08X}",
+        "names": servicesmod.service_names(stored["bitmap"]),
+        "time_adjust": servicesmod.has_time_adjust(entry),
+    }
+
+
 def _session(store: Any) -> dict[str, Any] | None:
     """The flash session of this sensor (state only: the carried key and coefficients are never part of it)."""
     session = None if store is None else store.session
@@ -183,6 +196,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: PvvxCon
         "config_block": _decode(None if store is None else store.raw, None if store is None else store.hw_id),
         "capabilities": sorted(store.capabilities) if store is not None else [],
         "firmware_catalog": shared.source.summary() if shared.source is not None else None,
+        "services": _services(entry),
         "last_clock": None if store is None else store.last_clock,
         "last_clock_read": None if store is None else store.last_clock_read,
         "clock_drift": None if store is None else store.drift.last,

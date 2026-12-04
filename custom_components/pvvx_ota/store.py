@@ -29,16 +29,19 @@ from . import calib as calibmod
 from . import clock as clockmod
 from . import config as cfgmod
 from . import drift as driftmod
+from . import services as servicesmod
 from .const import (
     CONF_AUTO_CLOCK_SYNC,
     CONF_AUTO_RESTORE_ENCRYPTION,
     CONF_BONDED_SCANNER,
     CONF_CALIB_KNOWN,
     CONF_CARRY_CALIB,
+    CONF_CLOCK_LAST_SET,
     CONF_HW_ID,
     CONF_LOST_CALIB,
     CONF_PIN,
     CONF_PIN_BONDED,
+    CONF_SERVICES,
     CONF_SNAPSHOT,
     CONF_VERIFY_PENDING,
     CONF_VERSION,
@@ -664,6 +667,25 @@ class ConfigStore:
         except (OtaError, calibmod.CalibError) as err:
             _LOGGER.debug("%s: no sensor coefficients: %s", self.name, err)
 
+    async def _read_services(self, client: Any, raw: bytes) -> None:
+        """Read the services bitmap (command 0x00) in the connection we have anyway, once per firmware version. Non-fatal: a
+        sensor that does not answer, or answers short, stays unknown (the clock reply is the fallback, see ``servicesmod.has_time_adjust``)."""
+        version = cfgmod.version_of(raw)
+        if version is None or version < servicesmod.BITMAP_MIN_VERSION or not self.entry_alive:
+            return
+        stored = self.entry.data.get(CONF_SERVICES)
+        if isinstance(stored, dict) and stored.get("version") == version:
+            return
+        try:
+            request = bytes([servicesmod.CMD_DEV_ID])
+            dev = servicesmod.parse(await send_command(client, request, servicesmod.CMD_DEV_ID, timeout=CALIB_TIMEOUT))
+        except (OtaError, servicesmod.ServicesError) as err:
+            _LOGGER.debug("%s: no services bitmap: %s", self.name, err)
+            return
+        self.hass.config_entries.async_update_entry(
+            self.entry, data={**self.entry.data, CONF_SERVICES: {"version": version, "bitmap": dev.services}}
+        )  # the clock drift sensor depends on it (next setup)
+
     @property
     def auto_clock_sync(self) -> bool:
         return bool(self.entry.options.get(CONF_AUTO_CLOCK_SYNC, True))
@@ -690,6 +712,13 @@ class ConfigStore:
         before = reading.current
         diff = before - read_at
         last_text = self._fmt_last_set(reading.last_set)
+        has_last_set = reading.last_set is not None
+        if (
+            self.entry_alive and self.entry.data.get(CONF_CLOCK_LAST_SET) != has_last_set
+        ):  # no ``last_set``: no time-adjust service
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, CONF_CLOCK_LAST_SET: has_last_set}
+            )
         restarted = reading.last_set == 0 and self._last_clock_set is not None
         self.last_clock_read = {
             "at": dt_util.utcnow().isoformat(),
@@ -829,6 +858,7 @@ class ConfigStore:
         async with get_shared(self.hass).lock, async_connected(self.hass, self.address, self.name) as client:
             raw = await read_cfg_raw(client)
             await self._read_calib(client, raw)
+            await self._read_services(client, raw)
             await self.auto_clock(client, raw)
         self.set_raw(raw)
 
@@ -842,6 +872,7 @@ class ConfigStore:
             async with shared.lock, async_connected(self.hass, self.address, self.name) as client:
                 raw = await read_cfg_raw(client)
                 await self._read_calib(client, raw)
+                await self._read_services(client, raw)
                 await self.auto_clock(client, raw)
         except PairingRequiredError as err:
             self.pairing_lost(err)
@@ -1043,6 +1074,7 @@ class ConfigStore:
                     await self._carry_calib_step(client, work.calib, work)
                 if not work.settings_done:
                     raw = await self._carry_settings_step(client, raw, work)
+                await self._read_services(client, raw)  # the firmware version changed: the bitmap is read again
                 await self.auto_clock(client, raw)  # the last step of the post-flash work
         except (HomeAssistantError, OtaError, cfgmod.ConfigError) as err:
             _LOGGER.warning("%s: the post-flash work could not use the connection: %s", self.name, err)
