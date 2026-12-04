@@ -481,3 +481,104 @@ async def test_enable_without_key_generates_one_when_encryption_is_off(
         assert cfg.get(client.cfg, "adv_crypto") == 1 and client.bindkey.hex() == res[UPDATE]["bindkey"]
     finally:
         [c.stop() for c in ctx]
+
+
+STEP = 16_000_000 + 1234  # a slow clock the drift correction has found
+
+
+async def step_flash(hass, client, step=STEP, services=None, last_set=0, **kw):
+    """A boundary flash of a sensor whose clock tick step was corrected (a board with time adjust unless ``last_set`` is None)."""
+    client.last_set = last_set
+    client.tick_step = step
+    client.services = services
+    entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=kw.get("version", 0x57))
+    entity = await flash_and_verify(hass, entry)
+    return entry, ctx, entity
+
+
+async def test_boundary_flash_carries_the_tick_step_before_the_clock(
+    hass: HomeAssistant, enable_bluetooth, fast_batch, caplog
+):
+    from custom_components.pvvx_ota.const import CONF_CARRY_STEP
+
+    caplog.set_level(logging.INFO)
+    client = sensor()
+    client.restart_on_write = True
+    entry, ctx, entity = await step_flash(hass, client)
+    try:
+        assert client.tick_step == 16_000_000  # the flash reset it
+        assert entry.runtime_data.session.carry_step == STEP and entry.data[CONF_CARRY_STEP] == STEP
+        await entity._async_verify_after_flash()
+        assert client.tick_step == STEP
+        assert client.commands[-3:] == ["cfg", "step", "clock"]  # after the settings, before the clock
+        assert f"tick step carried over: {STEP}" in caplog.text
+        assert CONF_CARRY_STEP not in entry.data
+        assert entry.runtime_data.session is None or entry.runtime_data.session.carry_step is None
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_flash_that_does_not_cross_the_boundary_leaves_the_tick_step_alone(
+    hass: HomeAssistant, enable_bluetooth, fast_batch
+):
+    client = sensor(version=0x58, flash_to=0x59)
+    entry, ctx, entity = await step_flash(hass, client, version=0x58)
+    try:
+        assert entry.runtime_data.session.carry_step is None
+        await entity._async_verify_after_flash()
+        assert client.tick_step == STEP and "step" not in client.commands
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_nominal_tick_step_is_not_carried(hass: HomeAssistant, enable_bluetooth, fast_batch):
+    client = sensor()
+    entry, ctx, entity = await step_flash(hass, client, step=16_000_000)
+    try:
+        assert entry.runtime_data.session.carry_step is None
+        await entity._async_verify_after_flash()
+        assert "step" not in client.commands
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_board_without_time_adjust_carries_no_tick_step(hass: HomeAssistant, enable_bluetooth, fast_batch):
+    client = sensor()
+    entry, ctx, entity = await step_flash(hass, client, last_set=None)
+    try:
+        assert entry.runtime_data.session.carry_step is None
+        assert not any(c[:1] == b"\x24" for c in client.step_commands)
+        await entity._async_verify_after_flash()
+        assert "step" not in client.commands
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_tick_step_the_sensor_does_not_keep_logs_a_warning_without_a_retry(
+    hass: HomeAssistant, enable_bluetooth, fast_batch, caplog
+):
+    client = sensor()
+    entry, ctx, entity = await step_flash(hass, client)
+    try:
+        client.step_ignored = True
+        await entity._async_verify_after_flash()
+        assert "did not keep the clock tick step" in caplog.text
+        assert sum(1 for c in client.step_commands if len(c) == 3) == 1
+        assert cfg.get(client.cfg, "adv_interval") == 16  # the rest still came back
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_tick_step_that_cannot_be_read_does_not_stop_the_flash(
+    hass: HomeAssistant, enable_bluetooth, fast_batch
+):
+    client = sensor()
+    client.step_no_reply = True
+    entry, ctx, entity = await step_flash(hass, client)
+    try:
+        assert entry.runtime_data.session.carry_step is None
+        client.step_no_reply = False
+        await entity._async_verify_after_flash()
+        assert cfg.get(client.cfg, "adv_interval") == 16 and "step" not in client.commands
+    finally:
+        [c.stop() for c in ctx]

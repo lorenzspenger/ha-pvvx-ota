@@ -1158,6 +1158,7 @@ class PvvxUpdateEntity(UpdateEntity):
             self._store_cfg.end_session()
             if self._entry.data.get(CONF_CARRY_CALIB) is not None:
                 self._store_cfg.calibration_not_carried()  # the window is over, the coefficients were never written
+            self._store_cfg.drop_persisted_calib()  # and the tick step with them
             return
         delay = max(POST_FLASH_DELAY - max(age, 0.0), FIRST_READ_STAGGER)
         session = self._store_cfg.open_session(marker.get("expected"), bool(marker.get("unverified")))

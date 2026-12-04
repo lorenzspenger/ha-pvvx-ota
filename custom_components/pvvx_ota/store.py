@@ -36,6 +36,7 @@ from .const import (
     CONF_BONDED_SCANNER,
     CONF_CALIB_KNOWN,
     CONF_CARRY_CALIB,
+    CONF_CARRY_STEP,
     CONF_CLOCK_LAST_SET,
     CONF_HW_ID,
     CONF_LOST_CALIB,
@@ -111,11 +112,15 @@ class _CarryWork:
     flag: bool  # switch encryption on after the key (the option); the key is written either way
     calib: calibmod.Coef | None
     changes: dict[str, int]
+    step: int | None = None  # the carried clock tick step; written once per connection until the sensor answers
     key_accepted: bool = False  # the sensor holds the key
     key_done: bool = False  # ... and the flag is as wanted
     calib_done: bool = False
     calib_lost: bool = False  # cannot be carried (older firmware, other chip): nothing to retry
     settings_done: bool = False
+    step_done: bool = (
+        False  # the sensor answered the write (right or wrong): not part of ``finished``, no retry of its own
+    )
 
     def __post_init__(self) -> None:
         self.settings_done = not self.changes
@@ -445,10 +450,11 @@ class ConfigStore:
         (the sensor now shows the post-flash block) and the key and coefficients its session carries move to the new one."""
         old = self.session if inherit else None
         carried = (
-            None if old is None else (old.carry_key, old.carry_calib, old.carry_active)
+            None if old is None else (old.carry_key, old.carry_calib, old.carry_active, old.carry_step)
         )  # read before end_session clears them
         prior_snapshot = self.snapshot  # what a flash that fails before the end marker puts back
         persisted = calibmod.load(self.entry.data.get(CONF_CARRY_CALIB)) if inherit else None
+        persisted_step = self._persisted_step() if inherit else None
         self.end_session(keep_persisted_calib=inherit)
         if inherit and self.snapshot:
             self._set_snapshot_flags(
@@ -458,15 +464,19 @@ class ConfigStore:
             self.take_snapshot()
         session = self.session = FlashSession(self)
         session.prior_snapshot = prior_snapshot
-        key, calib, active = carried if carried is not None else (None, None, False)
+        key, calib, active, step = carried if carried is not None else (None, None, False, None)
         if inherit and calib is None:
             calib = persisted  # after a restart the coefficients are in the entry data only
+        if inherit and step is None:
+            step = persisted_step
+        if step is not None:
+            session.set_carry_step(step)
         if key is not None:
             session.set_carry_key(key)
         if calib is not None:
             session.set_carry_calib(calib)
         session.carry_active = active
-        session.inherited = inherit and (key is not None or calib is not None or active)
+        session.inherited = inherit and (key is not None or calib is not None or step is not None or active)
         session.transfer_task = asyncio.current_task()
         session.transferring = True
         return session
@@ -536,9 +546,19 @@ class ConfigStore:
             self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_CARRY_CALIB: data})
 
     def drop_persisted_calib(self) -> None:
-        if self.entry_alive and CONF_CARRY_CALIB in self.entry.data:
-            data = {k: v for k, v in self.entry.data.items() if k != CONF_CARRY_CALIB}
+        """Drop what the entry data keeps for the boundary: the coefficients and the tick step."""
+        if self.entry_alive and (CONF_CARRY_CALIB in self.entry.data or CONF_CARRY_STEP in self.entry.data):
+            data = {k: v for k, v in self.entry.data.items() if k not in (CONF_CARRY_CALIB, CONF_CARRY_STEP)}
             self.hass.config_entries.async_update_entry(self.entry, data=data)
+
+    def persist_carry_step(self, step: int) -> None:
+        if self.entry_alive and self.entry.data.get(CONF_CARRY_STEP) != step:
+            self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_CARRY_STEP: step})
+
+    def _persisted_step(self) -> int | None:
+        step = self.entry.data.get(CONF_CARRY_STEP)
+        valid = isinstance(step, int) and not isinstance(step, bool) and clockmod.MIN_STEP <= step <= clockmod.MAX_STEP
+        return step if valid else None
 
     def calibration_not_carried(self, coef: calibmod.Coef | None = None, writable: bool = True) -> None:
         """The coefficients kept for the boundary were never written (the window is over): a repair issue that names the lost
@@ -625,6 +645,7 @@ class ConfigStore:
                 self.name,
             )
         await self._carry_calib_read(client, raw, session)
+        await self._carry_step_read(client, session)
         if not cfgmod.is_verified(raw) or cfgmod.get(raw, "adv_crypto") != 1:
             return
         session.carry_active = True
@@ -657,6 +678,26 @@ class ConfigStore:
             _LOGGER.info("%s: the temperature/humidity calibration is carried over the flash", self.name)
         else:
             _LOGGER.debug("%s: the sensor coefficients are the factory values, nothing to carry over", self.name)
+
+    async def _carry_step_read(self, client: Any, session: FlashSession) -> None:
+        """Before a flash across the EEPROM rewrite: keep the clock tick step if it is not the nominal one (the rewrite resets it).
+        Only on a board with the time-adjust service. Non-fatal: a failed read just means nothing is carried."""
+        if servicesmod.has_time_adjust(self.entry) is not True:
+            return
+        try:
+            step = clockmod.parse_step(
+                await send_command(client, clockmod.build_step_read(), clockmod.CMD_TADJUST, timeout=CLOCK_TIMEOUT)
+            )
+        except (OtaError, clockmod.ClockError) as err:
+            _LOGGER.debug("%s: the clock tick step could not be read before the flash: %s", self.name, err)
+            return
+        if step != clockmod.NOMINAL_STEP and clockmod.MIN_STEP <= step <= clockmod.MAX_STEP:
+            session.set_carry_step(step)
+            _LOGGER.debug("%s: the clock tick step (%s) is carried over the flash", self.name, step)
+        else:
+            _LOGGER.debug(
+                "%s: the clock tick step is nominal or out of range (%s), nothing to carry over", self.name, step
+            )
 
     async def _read_calib(self, client: Any, raw: bytes) -> None:
         """Read the sensor coefficients in the connection we have anyway (non-fatal: older firmware lacks them)."""
@@ -1028,12 +1069,16 @@ class ConfigStore:
         calib = session.take_carry_calib() if session is not None else None
         if calib is None:
             calib = calibmod.load(self.entry.data.get(CONF_CARRY_CALIB))
+        step = session.take_carry_step() if session is not None else None
+        if step is None:
+            step = self._persisted_step()
         crypto = bool(snap.get("crypto")) and cfgmod.get(self.raw or b"", "adv_crypto") == 0
         work = _CarryWork(
             key=session.carry_key if crypto and session is not None else None,  # kept until the write-back is confirmed
             flag=bool(self.entry.options.get(CONF_AUTO_RESTORE_ENCRYPTION, True)),
             calib=calib,
             changes={k: v for k, v in self._restorable(snap).items() if self.value(k) != v},
+            step=step,
         )
         await self._carry_retried(work)
         if crypto:
@@ -1088,6 +1133,8 @@ class ConfigStore:
                     await self._carry_calib_step(client, work.calib, work)
                 if not work.settings_done:
                     raw = await self._carry_settings_step(client, raw, work)
+                if work.step is not None and not work.step_done:
+                    await self._carry_step_step(client, work)  # before the clock is set
                 await self._read_services(client, raw)  # the firmware version changed: the bitmap is read again
                 await self.auto_clock(client, raw)  # the last step of the post-flash work
         except (HomeAssistantError, OtaError, cfgmod.ConfigError) as err:
@@ -1146,6 +1193,30 @@ class ConfigStore:
         else:
             _LOGGER.warning("%s: the sensor did not keep the calibration coefficients after the flash", self.name)
             work.calib_lost = True  # a sensor that ignores the write will ignore it again
+
+    async def _carry_step_step(self, client: Any, work: _CarryWork) -> None:
+        """Write the carried clock tick step (command 0x24) and compare the sensor's reply. No repair issue: the next drift
+        measurement corrects a wrong step anyway."""
+        assert work.step is not None
+        try:
+            stored = clockmod.parse_step(
+                await send_command(
+                    client, clockmod.build_step_write(work.step), clockmod.CMD_TADJUST, timeout=CLOCK_TIMEOUT
+                )
+            )
+        except (OtaError, clockmod.ClockError) as err:
+            _LOGGER.warning("%s: the clock tick step could not be written back after the flash: %s", self.name, err)
+            return  # the connection may be repeated for other work: the step goes along
+        work.step_done = True
+        if stored == work.step:
+            _LOGGER.info("%s: tick step carried over: %s", self.name, work.step)
+        else:
+            _LOGGER.warning(
+                "%s: the sensor did not keep the clock tick step after the flash (wrote %s, it reports %s)",
+                self.name,
+                work.step,
+                stored,
+            )
 
     async def _carry_settings_step(self, client: Any, raw: bytes, work: _CarryWork) -> bytes:
         """Write the exposed settings from the snapshot that differ from what the sensor holds now."""

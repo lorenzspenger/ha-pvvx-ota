@@ -151,6 +151,7 @@ def _session(store: Any) -> dict[str, Any] | None:
         "transferring": session.transferring,
         "end_marker_sent": session.end_marker_sent,
         "carry_active": session.carry_active,
+        "carry_step": session.carry_step,
         "inherited": session.inherited,
         "detached": session.detached,
     }
