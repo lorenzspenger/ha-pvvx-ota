@@ -109,6 +109,25 @@ DISPLAY_BY_HW: dict[int, frozenset[str]] = {
     9: _MJWSD05MMC_DISPLAY,  # MJWSD05MMC (ch)
     12: _MJWSD05MMC_DISPLAY | {"date_ddmm"},  # MJWSD05MMC (en)
 }
+# Hardware id -> coin cell type, for the boards a coin cell is known to power (pvvx README, "Average power consumption":
+# LYWSD03MMC CR2032, MJWSD05MMC CR2450; MHO-C401 and CGG1 take a CR2032 as well). Only used to warn about a TX power in
+# VBAT mode, so a board that is not listed (TS0201 and other 2xAAA or external supplies, unknown ids) never warns.
+COIN_CELL_BY_HW: dict[int, str] = {
+    **dict.fromkeys((0, 3, 4, 5, 10, 14), "CR2032"),  # LYWSD03MMC
+    **dict.fromkeys((1, 8), "CR2032"),  # MHO-C401, MHO-C401 2022
+    **dict.fromkeys((2, 7), "CR2032"),  # CGG1, CGG1 2022
+    **dict.fromkeys((9, 12), "CR2450"),  # MJWSD05MMC (ch, en)
+}
+TX_POWER_VANT_BIT = 0x80  # rf_tx_power >= 128: VANT mode (-25.18..+3.01 dBm); below: VBAT mode (+3.23..+10.46 dBm)
+
+
+def vbat_on_coin_cell(raw: bytes | None, hw_id: int | None) -> bool:
+    """True if a coin cell board reports a TX power in VBAT mode (the PA is fed straight from the battery)."""
+    if raw is None or hw_id not in COIN_CELL_BY_HW or not is_verified(raw):
+        return False
+    return not get(raw, "rf_tx_power") & TX_POWER_VANT_BIT
+
+
 PROTECTED = frozenset({"adv_crypto"})  # a write without a matching bindkey would make the sensor unreadable by HA
 # Select option ids (stable, lowercase; the shown texts live in the translations). The list index is the raw value.
 ADV_TYPES = ["atc1441", "pvvx", "mi", "bthome"]

@@ -386,6 +386,10 @@
       "title": "{name}: Firmware-Update fehlgeschlagen",
       "description": "Nach dem letzten Flash meldet der Sensor V{found} statt V{expected}; die neue Firmware wurde also wahrscheinlich nicht übernommen, und der Sensor läuft mit dem, was er meldet. Versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
     },
+    "tx_power_vbat_coin_cell": {
+      "title": "{name}: Sendeleistung evtl. zu hoch für die Knopfzelle",
+      "description": "{name} ist auf eine Sendeleistung von +3,23 dBm oder mehr eingestellt, dabei wird der Funkteil direkt aus der Batterie gespeist (VBAT-Modus). Eine Knopfzelle kann unter dieser Last einbrechen, und ein Sensor hat sich schon aufgehängt und aufgehört zu senden, bis die Batterie entfernt wurde. Wähle für eine Knopfzelle +3,01 dBm oder weniger (VANT-Modus). Läuft der Sensor an einer externen Stromversorgung, ist das in Ordnung: wähle Ignorieren. Das Problem erscheint auch für einen Wert, der mit einem anderen Werkzeug gesetzt wurde, und verschwindet von selbst, sobald ein Lesen einen VANT-Wert zeigt."
+    },
     "firmware_unverified": {
       "title": "{name}: Firmware nicht geprüft",
       "description": "{name} läuft mit der Firmware V{version}, die diese Integration nicht geprüft hat. Verschlüsselung und Einstellungen wurden nach dem Flash weder wiederhergestellt noch geprüft, und die Einstellungs-Entitäten sind nicht verfügbar. Prüfe den BTHome-Eintrag (Verschlüsselung) und die Einstellungen mit einem anderen Werkzeug, oder flashe eine geprüfte Version (zum Beispiel mit update.install und version). Dieses Problem verschwindet von selbst, sobald der Sensor eine geprüfte Version nutzt."

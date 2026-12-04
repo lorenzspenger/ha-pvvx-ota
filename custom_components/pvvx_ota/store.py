@@ -357,6 +357,11 @@ class ConfigStore:
             self._clear_issue("pin_set")  # the read worked without a PIN: it was removed elsewhere
         self._clear_fixed_issues(raw)
         ver, hw = parse_cfg(raw)
+        if cfgmod.vbat_on_coin_cell(raw, hw):
+            self._issue("tx_power_vbat_coin_cell")
+        elif cfgmod.is_verified(raw):
+            # a read shows VANT (or another board): changed here or with another tool
+            self._clear_issue("tx_power_vbat_coin_cell")
         self._check_stranded_carry(raw)
         if ver is not None and (self.entry.data.get(CONF_VERSION), self.entry.data.get(CONF_HW_ID)) != (ver, hw):
             self.hass.config_entries.async_update_entry(

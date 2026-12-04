@@ -386,6 +386,10 @@
       "title": "{name}: firmware update failed",
       "description": "After the last flash the sensor reports V{found} instead of V{expected}, so the new firmware was probably not applied and the sensor keeps running what it reports. Try again; the issue clears itself after the next successful flash or once a read shows the latest firmware."
     },
+    "tx_power_vbat_coin_cell": {
+      "title": "{name}: TX power may be too high for the coin cell",
+      "description": "{name} is set to a TX power of +3.23 dBm or more, which feeds the radio straight from the battery (VBAT mode). A coin cell can sag or brown out under that load, and a sensor has been seen to hang and stop advertising until its battery was pulled. For a coin cell pick +3.01 dBm or lower (VANT mode). If the sensor runs from an external power supply, this is fine: choose Ignore. The issue also appears for a value set with another tool, and it clears by itself once a read shows a VANT value."
+    },
     "firmware_unverified": {
       "title": "{name}: firmware not verified",
       "description": "{name} runs firmware V{version}, which this integration has not verified. Encryption and settings were not restored or checked after the flash, and the settings entities are unavailable. Check the BTHome entry (encryption) and the settings with another tool, or flash a verified version (for example with update.install and version). This issue clears by itself once the sensor runs a verified version."

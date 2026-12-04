@@ -47,7 +47,7 @@ Which settings entities exist depends on the firmware version and board stored i
 | Advertising interval | number | off | 0.0625 to 10 s in steps of 0.0625 s |
 | Measure interval | number | off | A measurement every N advertising intervals, 2 to 25 |
 | Temperature offset, Humidity offset | number | off | Calibration offsets, -12.5 to 12.5 in steps of 0.1 (°C and %). Firmware 4.8 or newer and a chip with known factory values. Relative to the chip's factory value; slope factors stay untouched and the sensor's reply is checked. Change only after comparing with a reference |
-| TX power | select | off | A subset of the firmware's levels; a current value that is not listed shows as `raw_N` and is never changed |
+| TX power | select | off | A subset of the firmware's levels; a current value that is not listed shows as `raw_N` and is never changed. Levels above +3.01 dBm (+5.13, +7.79 and +10.46) feed the radio straight from the battery (VBAT mode); on a board that runs from a coin cell (LYWSD03MMC, MHO-C401, CGG1, MJWSD05MMC) a read with such a value raises the *TX power may be too high for the coin cell* issue, also when it was set with another tool. Choose +3.01 dBm or lower, or Ignore the issue if the sensor has an external supply. The options stay selectable and the issue clears once a read shows a lower level |
 | Advertising type | select | off | See *Settings that can lock you out* |
 | Long range PHY, BT5 PHY | switch | off | See *Settings that can lock you out* |
 | Hardware version id | sensor | off | The hardware version byte of the configuration block (diagnostic, read only) |
