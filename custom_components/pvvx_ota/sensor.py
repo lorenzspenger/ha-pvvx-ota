@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.sensor import RestoreSensor, SensorEntity, SensorStateClass
-from homeassistant.const import CONCENTRATION_PARTS_PER_MILLION, EntityCategory
+from homeassistant.const import EntityCategory, UnitOfRatio
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -50,7 +50,7 @@ class ClockDriftSensor(PvvxConfigEntity, RestoreSensor):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = CONCENTRATION_PARTS_PER_MILLION
+    _attr_native_unit_of_measurement = UnitOfRatio.PARTS_PER_MILLION
     _attr_suggested_display_precision = 1
 
     def __init__(self, hass: HomeAssistant, entry: PvvxConfigEntry) -> None:
