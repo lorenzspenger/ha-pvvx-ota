@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.27.0-beta.5
+
+Git tag `v0.27.0-beta.5`, manifest version `0.27.0b5`.
 
 - **New switch *Low power measurements*:** pvvx's low-power measurement mode can now be switched on or off.
 - **Update dialog:** when the offered firmware crosses 5.8, the release notes say what is carried over and what returns to its defaults.
