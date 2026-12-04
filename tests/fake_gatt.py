@@ -189,6 +189,7 @@ class FakeClient:
                     self._clock_base = self._clock_base + (self._clock_now() - self._clock_set_at) * self.clock_rate
                     self._clock_set_at = self._clock_now()
                     self.tick_step = 16_000_000 + int.from_bytes(data[1:3], "little", signed=True)
+                    self.commands.append("step")
                     if self.step_stores is not None:
                         self.tick_step = self.step_stores
                 if not self.step_no_reply:
@@ -262,6 +263,7 @@ class FakeClient:
             body = self.eep_defaults if self.eep_defaults is not None else self.cfg[2:]
             self.bindkey = secrets.token_bytes(16)
             self.coef = self.default_coef
+            self.tick_step = 16_000_000  # the EEPROM rewrite resets the clock tick step as well
         else:
             body = self.cfg[2:]
         body = bytearray(body)
