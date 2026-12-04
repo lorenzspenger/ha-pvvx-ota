@@ -175,6 +175,33 @@ def crosses_eep_boundary(old_ver: int | None, new_ver: int | None) -> bool:
     return (old_ver < EEP_V2_VERSION) != (new_ver < EEP_V2_VERSION)
 
 
+# Bytes (index from the 0x55 byte) a flash across the 5.7/5.8 rewrite carries over from the old block, when both versions are
+# verified (docs/version-layouts.md, "Older versions"): flg and flg2 (same bits from 4.2 on; the encryption flag is left to the
+# key write-back), adv/measure interval, TX power, connect latency, LCD refresh step and averaging (same since 2.1). flg3 and
+# event_adv_cnt (bytes 4-5, incl. the advertising delay) only between versions that both have them (5.1 on): before 4.7 they are
+# the temperature/humidity offsets, 4.7-5.0 reserved. The hardware byte (11) always stays the new firmware's.
+CARRY_BYTES = (2, 3, 6, 7, 8, 9, 10, 12)
+CARRY_FLG3_FROM = 0x51
+_CRYPTO_MASK = 0x08  # flg2 bit 3, adv_crypto
+
+
+def carry_block(old: bytes, new: bytes) -> bytes:
+    """The payload (cfg bytes) that writes the settings of block ``old`` (before a flash) onto block ``new`` (after it), byte by
+    byte where both layouts give the byte the same meaning; every other byte and the encryption flag stay as in ``new``."""
+    if not is_verified(old) or not is_verified(new):
+        raise ConfigError("the block layout of one of the two firmware versions is not verified")
+    old_ver, new_ver = version_of(old) or 0, version_of(new) or 0
+    indexes = list(CARRY_BYTES)
+    if old_ver >= CARRY_FLG3_FROM and new_ver >= CARRY_FLG3_FROM:
+        indexes += [4, 5]
+    out = bytearray(new)
+    for i in indexes:
+        if i < len(old) and i < len(new):
+            out[i] = old[i]
+    out[FLG2] = (out[FLG2] & ~_CRYPTO_MASK & 0xFF) | (new[FLG2] & _CRYPTO_MASK)
+    return bytes(out[2:])
+
+
 def version_of(raw: bytes) -> int | None:
     return raw[1] if len(raw) >= 2 and raw[0] == CMD_CFG else None
 

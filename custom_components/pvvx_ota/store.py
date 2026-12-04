@@ -104,6 +104,14 @@ async def write_key_checked(
         raise ha_error("key_not_accepted", name=name)
 
 
+def _snapshot_block(snap: dict[str, Any]) -> bytes | None:
+    """The whole block kept with the snapshot, None for a snapshot taken before it was kept (or a broken value)."""
+    try:
+        return bytes.fromhex(snap["block"]) if isinstance(snap.get("block"), str) else None
+    except ValueError:
+        return None
+
+
 @dataclass
 class _CarryWork:
     """What the post-flash work across the 5.7/5.8 boundary still has to do; it survives retries of the connection."""
@@ -113,6 +121,9 @@ class _CarryWork:
     calib: calibmod.Coef | None
     changes: dict[str, int]
     step: int | None = None  # the carried clock tick step; written once per connection until the sensor answers
+    block: bytes | None = (
+        None  # the block before the flash: every byte both layouts share is written back (carry_block)
+    )
     key_accepted: bool = False  # the sensor holds the key
     key_done: bool = False  # ... and the flag is as wanted
     calib_done: bool = False
@@ -123,7 +134,7 @@ class _CarryWork:
     )
 
     def __post_init__(self) -> None:
-        self.settings_done = not self.changes
+        self.settings_done = not self.changes and self.block is None
 
     @property
     def finished(self) -> bool:
@@ -432,6 +443,8 @@ class ConfigStore:
             "fields": cfgmod.snapshot(self.raw, self.hw_id, servicesmod.has_screen(self.entry)),
             # whether BTHome encryption was on (the flag only; a flash clears it, the key stays on the sensor)
             "crypto": cfgmod.get(self.raw, "adv_crypto"),
+            # the whole block (not secret): a flash across 5.7/5.8 writes back every byte whose meaning both versions share
+            "block": self.raw.hex(),
             "settled": False,  # until the first comparison after the flash or reset, or the user keeps the current settings
             "compared": False,
         }
@@ -1079,6 +1092,7 @@ class ConfigStore:
             calib=calib,
             changes={k: v for k, v in self._restorable(snap).items() if self.value(k) != v},
             step=step,
+            block=_snapshot_block(snap),
         )
         await self._carry_retried(work)
         if crypto:
@@ -1219,11 +1233,18 @@ class ConfigStore:
             )
 
     async def _carry_settings_step(self, client: Any, raw: bytes, work: _CarryWork) -> bytes:
-        """Write the exposed settings from the snapshot that differ from what the sensor holds now."""
+        """Write the settings from before the flash back: every byte of the old block whose meaning both firmware versions share
+        (``carry_block``; not for a snapshot without the block or an unverified version), then the exposed settings on top."""
         echoed = raw
         try:
-            changes = {k: v for k, v in work.changes.items() if cfgmod.get(raw, k) != v}
-            payload = cfgmod.apply(raw, changes, parse_cfg(raw)[1], screen=servicesmod.has_screen(self.entry))
+            base = raw
+            if work.block is not None:
+                try:
+                    base = raw[:2] + cfgmod.carry_block(work.block, raw)
+                except cfgmod.ConfigError as err:
+                    _LOGGER.debug("%s: the whole block is not carried over: %s", self.name, err)
+            changes = {k: v for k, v in work.changes.items() if cfgmod.get(base, k) != v}
+            payload = cfgmod.apply(base, changes, parse_cfg(raw)[1], screen=servicesmod.has_screen(self.entry))
             if payload == raw[2:]:
                 work.settings_done = True
                 return raw

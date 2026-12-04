@@ -116,12 +116,74 @@ async def test_boundary_flash_without_settings_changes_sets_the_clock_in_the_key
         entity = await flash_and_verify(hass, entry)
         store = entry.runtime_data
         store.snapshot["fields"] = {}  # nothing but the key to carry over
+        store.snapshot.pop("block")
         before = len(calls)
         await entity._async_verify_after_flash()
         assert client.commands[-3:] == ["key", "cfg", "clock"]  # key, flag, then the clock
         assert len(calls) - before <= 2  # the version read and the key connection: no extra one for the clock
     finally:
         [c.stop() for c in ctx]
+
+
+async def test_boundary_flash_carries_the_whole_block_over(hass: HomeAssistant, enable_bluetooth, fast_batch):
+    """Settings the integration does not expose (latency, LCD refresh, flg3 with the advertising delay, event count) come back
+    too; the hardware byte stays the new firmware's."""
+    client = sensor()
+    old = bytearray(client.cfg)
+    old[4], old[5], old[9], old[10] = (
+        0x05,
+        0x02,
+        0x40,
+        0x22,
+    )  # flg3 (delay nibble), event_adv_cnt, latency, LCD refresh step
+    client.cfg = bytes(old)
+    entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=0x57)
+    try:
+        entity = await flash_and_verify(hass, entry)
+        assert client.cfg[9] != 0x40  # the erase put the defaults in
+        hw_after = client.cfg[11]
+        await entity._async_verify_after_flash()
+        assert (client.cfg[4], client.cfg[5], client.cfg[9], client.cfg[10]) == (0x05, 0x02, 0x40, 0x22)
+        assert client.cfg[11] == hw_after
+        assert cfg.get(client.cfg, "adv_crypto") == 1 and client.bindkey == OLD_KEY
+        assert issue(hass, entry, "settings_differ_after_flash") is None
+    finally:
+        [c.stop() for c in ctx]
+
+
+def _block(version: int, **idx: int) -> bytes:
+    b = bytearray(bytes([0x55, version]) + HW0[2:])
+    for k, v in idx.items():
+        b[int(k[1:])] = v
+    return bytes(b)
+
+
+def test_carry_block_between_5x_versions_copies_every_shared_byte():
+    old = _block(0x57, i2=0x87, i3=0x18, i4=0x05, i5=0x02, i6=40, i7=4, i8=0xBF, i9=0x31, i10=0x22, i11=0x07)
+    new = _block(0x59, i2=0x83, i3=0x00, i4=0x00, i5=0x01, i6=50, i7=2, i8=0xA9, i9=0x10, i10=0x31, i11=0x0E)
+    out = b"\x55\x59" + cfg.carry_block(old, new)
+    assert out[2] == 0x87 and out[4:11] == old[4:11]
+    assert out[3] == 0x10  # flg2 from the old block, the encryption bit (0x08) from the new one
+    assert out[11] == 0x0E  # the hardware byte is the new firmware's
+
+
+def test_carry_block_from_4_8_keeps_the_new_flg3_and_event_count():
+    old = _block(0x48, i4=0x00, i5=0x00, i9=0x31)
+    new = _block(0x59, i4=0x00, i5=0x01, i9=0x10)
+    out = b"\x55\x59" + cfg.carry_block(old, new)
+    assert out[4:6] == new[4:6]  # reserved in 4.8: flg3 and event_adv_cnt stay the new defaults
+    assert out[9] == 0x31
+
+
+def test_carry_block_from_4_6_does_not_copy_the_offsets():
+    old = _block(0x46, i4=0x0A, i5=0xF6)  # 4.6: temperature/humidity offsets live in bytes 4-5
+    new = _block(0x59, i4=0x00, i5=0x01)
+    assert (b"\x55\x59" + cfg.carry_block(old, new))[4:6] == new[4:6]
+
+
+def test_carry_block_refuses_an_unverified_version():
+    with pytest.raises(cfg.ConfigError):
+        cfg.carry_block(_block(0x60), _block(0x59))
 
 
 async def test_boundary_flash_with_encryption_off_restores_settings_and_never_reads_the_key(
@@ -383,6 +445,7 @@ async def test_boundary_flash_carries_the_calibration_without_a_key_or_settings(
     entry, ctx, entity = await boundary_flash_with_coef(hass, client)
     try:
         entry.runtime_data.snapshot["fields"] = {}
+        entry.runtime_data.snapshot.pop("block")
         await entity._async_verify_after_flash()
         assert client.coef == CUSTOM_COEF and client.commands[-2:] == ["coef", "clock"]
     finally:
