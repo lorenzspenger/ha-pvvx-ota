@@ -98,7 +98,8 @@ def _stored_bitmap(entry: Any) -> int | None:
         and stored["version"] >= BITMAP_MIN_VERSION
         and stored["version"] == data.get(CONF_VERSION)
     ):
-        return stored["bitmap"]
+        bitmap: int = stored["bitmap"]
+        return bitmap
     return None
 
 

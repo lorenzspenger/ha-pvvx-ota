@@ -412,7 +412,9 @@ async def test_an_authentication_error_pairs_again_at_once(hass, connects, probe
     repair.assert_awaited_once_with(hass, MAC, PROXY, 424242)
 
 
-async def test_a_dead_bond_without_a_stored_pin_raises_without_repairing(hass, connects, probe, monkeypatch):
+async def test_a_dead_bond_without_a_stored_pin_raises_without_repairing(
+    hass, enable_bluetooth, connects, probe, monkeypatch
+):
     stored(hass, None)
     repair = AsyncMock(return_value=True)
     monkeypatch.setattr(dev, "async_repair", repair)
@@ -421,6 +423,7 @@ async def test_a_dead_bond_without_a_stored_pin_raises_without_repairing(hass, c
     with pytest.raises(PairingRequiredError, match="no PIN stored"):
         async with dev.async_connected(hass, MAC, "ATC"):
             pytest.fail("must not get a client")
+    await hass.async_block_till_done()  # the reauth flow it starts sets up Bluetooth in the background: let it finish
     repair.assert_not_awaited()
     assert first.disconnected
 
