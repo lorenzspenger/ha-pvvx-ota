@@ -289,6 +289,12 @@
     "version_not_available": {
       "message": "Firmware {version} cannot be installed on {name} ({board}): there is no verified image of it for this sensor's board and hardware. Versions you can choose: {allowed}."
     },
+    "no_verified_firmware": {
+      "message": "No firmware without a version can be installed on {name}: no verified firmware image exists for its board."
+    },
+    "installed_newer_than_offered": {
+      "message": "{name} runs firmware {installed}, which is newer than the newest verified release ({offered}). Nothing was flashed, so the sensor is not downgraded. To flash {offered} anyway, name the version."
+    },
     "version_board_unknown": {
       "message": "The board of {name} cannot be determined, so no specific version can be chosen: {error}"
     },
@@ -582,12 +588,14 @@
           "min_battery_v": "Minimum battery voltage for a flash",
           "auto_clock_sync": "Set the clock automatically",
           "auto_restore_encryption": "Switch BTHome encryption back on after a flash",
+          "offer_unverified": "Offer unverified firmware",
           "device_poll_interval": "How often to read the sensor's version"
         },
         "data_description": {
           "min_battery_v": "A flash is refused below this voltage (flash_latest and flash_file can override it with force).",
           "auto_clock_sync": "Check the sensor's clock in connections made anyway. On most sensors it is set after a sensor restart or when it is more than 60 s off; on the MJWSD05MMC and LYWSD02MMC when it is more than 5 s off. Also corrects a clock that runs fast or slow, by changing a calibration value stored in the sensor.",
           "auto_restore_encryption": "A flash clears the encryption flag; this option switches it on again if it was on before. Across the 5.7/5.8 boundary the sensor also gets a new random key; the old key is written back in either case. With the option off, the key is back on the sensor and encryption stays off until you switch it on (Restore, or set_encryption with keep_key).",
+          "offer_unverified": "Off: only firmware this integration has verified is offered (the newest release it has verified for this sensor's board), so Update all does not install newer firmware it has not checked (except beta firmware while the Beta switch is on). On: the newest release from pvvx is offered even if it is newer than the integration knows; after such a flash encryption and settings are not restored or checked. An explicit version in update.install or flash_latest is not affected.",
           "device_poll_interval": "A Bluetooth connection per sensor. The firmware list and update offers are refreshed separately (every 12 hours, no Bluetooth), and a flash or the Refresh button read the sensor anyway."
         }
       }

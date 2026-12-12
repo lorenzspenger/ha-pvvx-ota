@@ -40,6 +40,7 @@ from .const import (
     CONF_MIN_BATTERY_V,
     CONF_PIN_BONDED,
     CONF_POLL_INTERVAL,
+    CONF_UNVERIFIED,
     CONF_VERIFY_PENDING,
     CONF_VERSION,
     DEFAULT_POLL_INTERVAL,
@@ -387,8 +388,14 @@ class PvvxUpdateEntity(UpdateEntity):
     def beta_wanted(self) -> bool:
         return bool(self._entry.options.get(CONF_BETA, False))
 
+    @property
+    def unverified_wanted(self) -> bool:
+        return bool(self._entry.options.get(CONF_UNVERIFIED, False))
+
     def _target(self) -> Target | None:
-        return None if self._catalog is None else choose_target(self._catalog, self._hw_id, self.beta_wanted)
+        if self._catalog is None:
+            return None
+        return choose_target(self._catalog, self._hw_id, self.beta_wanted, self.unverified_wanted)
 
     @property
     def latest_version(self) -> str | None:
@@ -449,8 +456,17 @@ class PvvxUpdateEntity(UpdateEntity):
             return None
         if target.is_beta:
             return f"Beta firmware V{fmt_version(target.version)} (pre-release, not for everyday use)"
+        held = None
+        if target.held_back is not None and not self._is_current(target):
+            held = (
+                f"V{fmt_version(target.held_back)} is out but not verified yet; offering V{fmt_version(target.version)}. "
+                "Turn on the option Offer unverified firmware to get it."
+            )
         if target.note:
-            return f"Beta firmware: {target.note}; staying on stable"
+            note = f"Beta firmware: {target.note}; staying on stable"
+            return note if held is None else f"{note}. {held}"
+        if held is not None:
+            return held
         # up to date: what the installed version brought; otherwise what the offered one brings
         row = self._history.get(
             self._version if self._is_current(target) and self._version is not None else target.version
@@ -491,6 +507,7 @@ class PvvxUpdateEntity(UpdateEntity):
         if self._catalog is not None:
             attrs["beta_version"] = fmt_version(self._catalog.beta)
             attrs["beta_firmware_option"] = self.beta_wanted
+            attrs["unverified_firmware_option"] = self.unverified_wanted
             target = self._target()
             if target is not None and target.note:
                 attrs["beta_status"] = target.note
@@ -651,12 +668,36 @@ class PvvxUpdateEntity(UpdateEntity):
         return session if session is not None and session.state == "unconfirmed" else None
 
     # -- install -------------------------------------------------------
+    def _latest_plan(self, catalog: Catalog, ver: int | None, hw: int | None) -> Target:
+        """What a request without a version flashes: the offered release; when the sensor runs something newer, the
+        installed release again (if the catalog still has it) - never an older one by itself."""
+        offered = choose_target(catalog, hw, self.beta_wanted, self.unverified_wanted)
+        if offered is None:
+            raise validation_error("no_verified_firmware", name=self._name)
+        if ver is None or ver <= offered.version:
+            return offered
+        if ver == catalog.version:
+            return Target(ver)
+        raise validation_error(
+            "installed_newer_than_offered",
+            name=self._name,
+            installed=fmt_version(ver),
+            offered=fmt_version(offered.version),
+        )
+
+    def _check_latest(self, version: str | None) -> None:
+        """Refuse a request without a version that would flash an older release, before the queue and any connection."""
+        if version is None and self._version is not None and self._catalog is not None:
+            self._latest_plan(self._catalog, self._version, self._hw_id)  # the list the entity already holds
+
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         """Install the latest release image for this device's board, or the release named in ``version`` (also older ones)."""
+        self._check_latest(version)
         await self._async_flash(None, None, wanted=await self._async_wanted(version))
 
     async def async_flash_latest(self, force: bool = False, version: str | None = None) -> None:
         """Entity service: flash the latest release (even if up to date); ``version`` names another release instead."""
+        self._check_latest(version)
         await self._async_flash(None, None, force=force, wanted=await self._async_wanted(version))
 
     def _pin(self, wanted: int, hw_id: int | None, catalog: Catalog) -> Pin:
@@ -691,9 +732,11 @@ class PvvxUpdateEntity(UpdateEntity):
             catalog = await shared.source.async_catalog()
         except FirmwareError as err:
             raise validation_error("catalog_needed_for_version", error=err) from err
-        target = choose_target(catalog, self._hw_id, self.beta_wanted)
-        if wanted == target.version and not target.is_beta:
+        target = choose_target(catalog, self._hw_id, self.beta_wanted, self.unverified_wanted)
+        if target is not None and wanted == target.version and not target.is_beta and not target.pinned:
             return None  # the offered release: the latest path, no pinned image needed
+        if wanted == catalog.version and wanted not in VERIFIED_VERSIONS:
+            return wanted  # an unverified catalog release asked for by name: its image comes from the catalog
         self._pin(wanted, self._hw_id, catalog)  # refuses before the queue and before any connection
         return wanted
 
@@ -921,7 +964,17 @@ class PvvxUpdateEntity(UpdateEntity):
                     await self._store_cfg.auto_clock(client, raw)  # never fatal
                     # snapshot (a flash can reset settings), then the session
                     session = self._store_cfg.begin_flash(inherit=inherit)
-                    if local is None and wanted is not None:
+                    plan: Target | None = None
+                    if local is None and wanted is None:
+                        assert catalog is not None
+                        plan = self._latest_plan(catalog, ver, hw)
+                        if plan.pinned and not plan.is_beta:
+                            wanted, plan = plan.version, None  # the newest verified release, not the catalog's
+                    elif local is None and wanted is not None:
+                        assert catalog is not None
+                        if wanted == catalog.version and wanted not in VERIFIED_VERSIONS:
+                            plan = Target(wanted)  # the catalog's release asked for by name
+                    if local is None and wanted is not None and plan is None:
                         assert catalog is not None
                         pin = self._pin(wanted, hw, catalog)  # with the hardware id just read
                         target = Target(wanted)
@@ -937,7 +990,8 @@ class PvvxUpdateEntity(UpdateEntity):
                         )  # size, SHA-256 and header are checked there
                     elif local is None:
                         assert catalog is not None
-                        target = choose_target(catalog, hw, self.beta_wanted)
+                        assert plan is not None
+                        target = plan
                         # the beta image already passed the board check in choose_target; size/CRC follow in download
                         fw = await self._fetched(shared.source.async_download(target.source or catalog.image_for(hw)))
                     else:

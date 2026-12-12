@@ -205,7 +205,7 @@ async def test_a_downgrade_across_the_boundary_is_carried_over_too(hass: HomeAss
     client = sensor(version=0x59, flash_to=0x57)
     entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=0x59)
     try:
-        with patch("custom_components.pvvx_ota.update.choose_target") as choose:
+        with patch("custom_components.pvvx_ota.update.PvvxUpdateEntity._latest_plan") as choose:
             from custom_components.pvvx_ota.firmware import Target
 
             choose.return_value = Target(0x57)
@@ -473,7 +473,7 @@ async def test_boundary_flash_to_firmware_below_4_8_skips_the_calibration(
     client.coef = CUSTOM_COEF
     entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=0x59)
     try:
-        with patch("custom_components.pvvx_ota.update.choose_target") as choose:
+        with patch("custom_components.pvvx_ota.update.PvvxUpdateEntity._latest_plan") as choose:
             choose.return_value = Target(0x47)
             entity = await flash_and_verify(hass, entry)
         await entity._async_verify_after_flash()
