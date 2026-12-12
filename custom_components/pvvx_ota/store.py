@@ -595,6 +595,20 @@ class ConfigStore:
             **self.lost_offsets(coef),
         )
 
+    def calibration_old_firmware(self, snap: dict[str, Any], new_version: int | None) -> None:
+        """A flash from 4.2-4.6 to 4.7 or later: the offsets those versions keep in the configuration block are gone (the new
+        firmware keeps its calibration elsewhere and nothing writes the old values there): a repair issue names them."""
+        old = cfgmod.block_offsets(_snapshot_block(snap))
+        if old is None or new_version is None or new_version < cfgmod.BLOCK_OFFSETS_BELOW:
+            return
+        _LOGGER.warning("%s: the flash dropped the temperature/humidity offsets the old firmware kept", self.name)
+        self._issue(
+            "calibration_not_carried",
+            text="calibration_not_carried_old_firmware",
+            temperature=f"{old[0]:+.1f}",
+            humidity=f"{old[1]:+.1f}",
+        )
+
     @staticmethod
     def lost_offsets(coef: calibmod.Coef) -> dict[str, str]:
         """The lost offsets as the numbers of the offset entities (a chip type without a factory table: unknown)."""
@@ -1061,6 +1075,7 @@ class ConfigStore:
             return
         if not snap:
             return
+        self.calibration_old_firmware(snap, cfgmod.version_of(raw or b""))
         try:
             if cfgmod.crosses_eep_boundary(snap.get("version"), cfgmod.version_of(self.raw or b"")):
                 await self._carry_over(snap)  # the flag alone would use the new random key: never the flag-only restore

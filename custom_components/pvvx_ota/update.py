@@ -28,6 +28,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.service import async_register_platform_entity_service
 from homeassistant.util import dt as dt_util
 
+from . import calib as calibmod
 from . import config as cfgmod
 from .config import VERIFIED_VERSIONS
 from .const import (
@@ -431,9 +432,10 @@ class PvvxUpdateEntity(UpdateEntity):
         """A paragraph for an offered version on the other side of the 5.7/5.8 EEPROM rewrite (not for an up to date sensor)."""
         if self._is_current(target) or not cfgmod.crosses_eep_boundary(self._version, target.version):
             return None
+        calibration = "" if (self._version or 0) < calibmod.MIN_VERSION else "the temperature/humidity calibration, "
         note = (
             "**This update crosses firmware 5.8, which erases what the sensor stored.** After the flash the integration "
-            "writes back the BTHome encryption key, the temperature/humidity calibration, the clock tick step and the "
+            f"writes back the BTHome encryption key, {calibration}the clock tick step and the "
             "configuration settings, and sets the clock. The comfort, trigger and reed-switch settings and the device name "
             "return to their defaults."
         )
@@ -441,11 +443,26 @@ class PvvxUpdateEntity(UpdateEntity):
             note += " The PIN is erased; set it again with `pvvx_ota.set_pin`."
         return note
 
+    def _offsets_note(self, target: Target) -> str | None:
+        """A line for an offered version from 4.7 on when the installed 4.2-4.6 firmware holds temperature/humidity offsets: they are not
+        carried over (the new firmware keeps its calibration elsewhere)."""
+        if self._is_current(target) or target.version < cfgmod.BLOCK_OFFSETS_BELOW:
+            return None
+        offsets = cfgmod.block_offsets(self._store_cfg.raw)
+        if offsets is None:
+            return None
+        return (
+            f"The sensor's calibration offsets (temperature {offsets[0]:+.1f} °C, humidity {offsets[1]:+.1f} %) are not carried "
+            "over to this firmware: set them again with the offset numbers after the flash."
+        )
+
     @property
     def release_summary(self) -> str | None:
         summary = self._release_summary()
         target = self._target()
         note = None if target is None else self._unverified_note(target)
+        if target is not None and (offsets := self._offsets_note(target)) is not None:
+            note = offsets if note is None else f"{note} {offsets}"
         if note is None:
             return summary
         return note if summary is None else f"{note} {summary}"
@@ -494,6 +511,8 @@ class PvvxUpdateEntity(UpdateEntity):
             notes += f"\n\nSource: {HISTORY_PAGE}"
         if (boundary := self._boundary_note(target)) is not None:
             notes = f"{boundary}\n\n{notes}"
+        if (offsets := self._offsets_note(target)) is not None:
+            notes = f"**{offsets}**\n\n{notes}"
         warning = self._unverified_note(target)
         return notes if warning is None else f"**{warning}**\n\n{notes}"
 

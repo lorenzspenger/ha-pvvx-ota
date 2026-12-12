@@ -1,0 +1,84 @@
+"""Offsets that firmware 4.2-4.6 keeps in the configuration block are not carried over: the dialog and a repair say so."""
+
+from homeassistant.components.update import DATA_COMPONENT
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
+
+from custom_components.pvvx_ota import ISSUE_KEYS
+from custom_components.pvvx_ota import config as cfg
+from custom_components.pvvx_ota.const import DOMAIN
+
+from .fake_gatt import FakeClient
+from .test_config import SAMPLE, fast_batch, issue, setup_cfg_entry  # noqa: F401
+from .test_eep_boundary import flash_and_verify
+from .test_lifecycle import HW0
+
+NOT_CARRIED = "calibration_not_carried"
+
+
+def old_block(version=0x45, temp=3, humi=-20):
+    block = bytearray(bytes([0x55, version]) + HW0[2:])
+    block[4], block[5] = temp & 0xFF, humi & 0xFF
+    return bytes(block)
+
+
+def test_block_offsets_of_4_2_to_4_6_only():
+    assert cfg.block_offsets(old_block()) == (0.3, -2.0)
+    assert cfg.block_offsets(old_block(0x42, 0, 0)) is None  # zero: nothing to lose
+    assert cfg.block_offsets(old_block(0x47)) is None  # 4.7 on: the bytes are reserved
+    assert cfg.block_offsets(SAMPLE) is None and cfg.block_offsets(None) is None and cfg.block_offsets(b"\x55") is None
+
+
+def test_the_repair_issue_is_a_known_key():
+    assert NOT_CARRIED in ISSUE_KEYS
+
+
+async def test_the_dialog_names_offsets_that_are_not_carried(hass: HomeAssistant, enable_bluetooth):
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=old_block()), hw=0, version=0x45)
+    try:
+        entity = hass.data[DATA_COMPONENT].get_entity("update.atc_000001")
+        line = "temperature +0.3 °C, humidity -2.0 %) are not carried over"
+        assert line in await entity.async_release_notes()
+        assert line in (entity.release_summary or "")
+        assert "temperature/humidity calibration" not in await entity.async_release_notes()  # no write-back promise
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_no_offsets_no_warning(hass: HomeAssistant, enable_bluetooth):
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=old_block(temp=0, humi=0)), hw=0, version=0x45)
+    try:
+        entity = hass.data[DATA_COMPONENT].get_entity("update.atc_000001")
+        assert "not carried over" not in await entity.async_release_notes()
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_from_4_8_on_the_calibration_is_still_promised(hass: HomeAssistant, enable_bluetooth):
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=old_block(0x57)), hw=0, version=0x57)
+    try:
+        entity = hass.data[DATA_COMPONENT].get_entity("update.atc_000001")
+        assert "the temperature/humidity calibration" in await entity.async_release_notes()
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_flash_from_4_5_raises_the_issue_which_clears_when_ignored(
+    hass: HomeAssistant, enable_bluetooth, fast_batch
+):
+    client = FakeClient(cfg=old_block())
+    client.flash_to = 0x59
+    entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=0x45)
+    try:
+        entity = await flash_and_verify(hass, entry)
+        await entity._async_verify_after_flash()
+        found = issue(hass, entry, NOT_CARRIED)
+        assert found is not None and not found.is_fixable
+        assert found.translation_key == "calibration_not_carried_old_firmware"
+        assert found.translation_placeholders["temperature"] == "+0.3"
+        assert found.translation_placeholders["humidity"] == "-2.0"
+        ir.async_ignore_issue(hass, DOMAIN, f"{NOT_CARRIED}_{entry.entry_id}", True)
+        await hass.async_block_till_done()
+        assert issue(hass, entry, NOT_CARRIED) is None
+    finally:
+        [c.stop() for c in ctx]
