@@ -1,5 +1,7 @@
 """Offsets that firmware 4.2-4.6 keeps in the configuration block are not carried over: the dialog and a repair say so."""
 
+from unittest.mock import patch
+
 from homeassistant.components.update import DATA_COMPONENT
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
@@ -26,6 +28,9 @@ def test_block_offsets_of_4_2_to_4_6_only():
     assert cfg.block_offsets(old_block()) == (0.3, -2.0)
     assert cfg.block_offsets(old_block(0x42, 0, 0)) is None  # zero: nothing to lose
     assert cfg.block_offsets(old_block(0x47)) is None  # 4.7 on: the bytes are reserved
+    assert (
+        cfg.block_offsets(old_block(0x41)) is None and cfg.block_offsets(old_block(0x20)) is None
+    )  # unverified layout
     assert cfg.block_offsets(SAMPLE) is None and cfg.block_offsets(None) is None and cfg.block_offsets(b"\x55") is None
 
 
@@ -80,5 +85,47 @@ async def test_a_flash_from_4_5_raises_the_issue_which_clears_when_ignored(
         ir.async_ignore_issue(hass, DOMAIN, f"{NOT_CARRIED}_{entry.entry_id}", True)
         await hass.async_block_till_done()
         assert issue(hass, entry, NOT_CARRIED) is None
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_flash_to_4_7_has_its_own_text_and_no_reload(hass: HomeAssistant, enable_bluetooth):
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=old_block()), hw=0, version=0x45)
+    try:
+        store = entry.runtime_data
+        store.take_snapshot()
+        store.raw = bytes([0x55, 0x47]) + HW0[2:]
+        with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+            store.set_raw(store.raw)
+            await store.async_after_flash()
+        assert issue(hass, entry, NOT_CARRIED).translation_key == "calibration_not_carried_old_firmware_47"
+        reload.assert_not_called()  # no offset numbers on either side of 4.7
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_crossing_4_8_reloads_so_the_offset_numbers_appear(hass: HomeAssistant, enable_bluetooth):
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=old_block()), hw=0, version=0x45)
+    try:
+        store = entry.runtime_data
+        with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+            store.set_raw(bytes([0x55, 0x59]) + HW0[2:])
+            reload.assert_called_once_with(entry.entry_id)  # idle: at once
+            reload.reset_mock()
+            store.set_raw(bytes([0x55, 0x45]) + HW0[2:])  # and back below 4.8
+            reload.assert_called_once_with(entry.entry_id)
+            reload.reset_mock()
+            store.set_raw(bytes([0x55, 0x46]) + HW0[2:])  # same side: nothing
+            reload.assert_not_called()
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_the_summary_leads_with_the_offsets_and_stays_short(hass: HomeAssistant, enable_bluetooth):
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=old_block()), hw=0, version=0x45)
+    try:
+        entity = hass.data[DATA_COMPONENT].get_entity("update.atc_000001")
+        summary = entity.release_summary
+        assert summary.startswith("Calibration offsets (temperature +0.3") and len(summary) <= 255
     finally:
         [c.stop() for c in ctx]

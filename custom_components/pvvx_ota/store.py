@@ -385,9 +385,15 @@ class ConfigStore:
             self._clear_issue("tx_power_vbat_coin_cell")
         self._check_stranded_carry(raw)
         if ver is not None and (self.entry.data.get(CONF_VERSION), self.entry.data.get(CONF_HW_ID)) != (ver, hw):
+            had_coef = (self.entry.data.get(CONF_VERSION) or 0) >= calibmod.MIN_VERSION
             self.hass.config_entries.async_update_entry(
                 self.entry, data={**self.entry.data, CONF_VERSION: ver, CONF_HW_ID: hw}
             )
+            if self.entry.data.get(CONF_VERSION) is not None and (ver >= calibmod.MIN_VERSION) != had_coef:
+                # the offset numbers exist from 4.8 on and are created at setup only: reload so they appear or go
+                self.async_reload_when_idle(
+                    lambda: ((self.entry.data.get(CONF_VERSION) or 0) >= calibmod.MIN_VERSION) != had_coef
+                )
         self.async_notify()
 
     def _check_stranded_carry(self, raw: bytes) -> None:
@@ -604,7 +610,9 @@ class ConfigStore:
         _LOGGER.warning("%s: the flash dropped the temperature/humidity offsets the old firmware kept", self.name)
         self._issue(
             "calibration_not_carried",
-            text="calibration_not_carried_old_firmware",
+            text="calibration_not_carried_old_firmware"
+            if new_version >= calibmod.MIN_VERSION
+            else "calibration_not_carried_old_firmware_47",
             temperature=f"{old[0]:+.1f}",
             humidity=f"{old[1]:+.1f}",
         )

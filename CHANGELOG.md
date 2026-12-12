@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Calibration offsets of firmware 4.2-4.6 are no longer lost silently:** the update dialog names them and says they are not carried over, a repair issue lists the old values after the flash, and the text about flashes across 5.8 no longer promises a calibration write-back below 4.8.
+- **Calibration offsets of firmware 4.2-4.6** that are lost by an update are now named in the update dialog and in a repair issue.
 - **Firmware that is newer than the integration has verified is no longer offered by default**, so *Update all* does not install it. The new sensor option *Offer unverified firmware* offers it.
 - **Repairs:** the *TX power too high for a coin cell* repair issue is now removed together with the sensor.
 - **Install steps for Home Assistant 2026.11+** (Marketplace) in the README.

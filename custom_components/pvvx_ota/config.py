@@ -209,7 +209,12 @@ BLOCK_OFFSETS_BELOW = 0x47  # before 4.7 the temperature/humidity offsets sit in
 def block_offsets(raw: bytes | None) -> tuple[float, float] | None:
     """The temperature (°C) and humidity (%) offsets kept in the block of a 4.2-4.6 sensor, None when they are zero, the
     firmware keeps them elsewhere (4.7 and later) or the block is not one of those versions."""
-    if raw is None or len(raw) < 6 or (version_of(raw) or BLOCK_OFFSETS_BELOW) >= BLOCK_OFFSETS_BELOW:
+    if (
+        raw is None
+        or not is_verified(raw)
+        or len(raw) < 6
+        or (version_of(raw) or BLOCK_OFFSETS_BELOW) >= BLOCK_OFFSETS_BELOW
+    ):
         return None
     temp, humi = (b - 256 if b > 127 else b for b in raw[4:6])
     return (temp / 10, humi / 10) if temp or humi else None

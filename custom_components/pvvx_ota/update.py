@@ -444,17 +444,19 @@ class PvvxUpdateEntity(UpdateEntity):
         return note
 
     def _offsets_note(self, target: Target) -> str | None:
-        """A line for an offered version from 4.7 on when the installed 4.2-4.6 firmware holds temperature/humidity offsets: they are not
-        carried over (the new firmware keeps its calibration elsewhere)."""
+        """A line for an offered version from 4.7 on when the installed 4.2-4.6 firmware holds temperature/humidity offsets: they
+        are not carried over (the new firmware keeps its calibration elsewhere)."""
         if self._is_current(target) or target.version < cfgmod.BLOCK_OFFSETS_BELOW:
             return None
         offsets = cfgmod.block_offsets(self._store_cfg.raw)
         if offsets is None:
             return None
-        return (
-            f"The sensor's calibration offsets (temperature {offsets[0]:+.1f} °C, humidity {offsets[1]:+.1f} %) are not carried "
-            "over to this firmware: set them again with the offset numbers after the flash."
+        advice = (
+            "set them again after the flash"
+            if target.version >= calibmod.MIN_VERSION
+            else "firmware 4.8 or newer can set them again"
         )
+        return f"Calibration offsets (temperature {offsets[0]:+.1f} °C, humidity {offsets[1]:+.1f} %) are not carried over; {advice}."
 
     @property
     def release_summary(self) -> str | None:
@@ -462,7 +464,9 @@ class PvvxUpdateEntity(UpdateEntity):
         target = self._target()
         note = None if target is None else self._unverified_note(target)
         if target is not None and (offsets := self._offsets_note(target)) is not None:
-            note = offsets if note is None else f"{note} {offsets}"
+            note = (
+                offsets if note is None else f"{offsets} {note}"
+            )  # data loss first: HA cuts the summary at 255 characters
         if note is None:
             return summary
         return note if summary is None else f"{note} {summary}"
