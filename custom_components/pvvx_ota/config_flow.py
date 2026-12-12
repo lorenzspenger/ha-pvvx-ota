@@ -120,6 +120,7 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the flow."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     @staticmethod
     @callback

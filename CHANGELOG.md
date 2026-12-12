@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Repairs:** the *TX power too high for a coin cell* repair issue is now removed together with the sensor.
+
 ## 0.27.0
 
 Git tag `v0.27.0`, manifest version `0.27.0`. Same code as 0.27.0-beta.5. Summary since 0.26.0:
