@@ -1,12 +1,13 @@
 """Config flow and update entity tests."""
 
+import asyncio
 from contextlib import asynccontextmanager, contextmanager
 from unittest.mock import patch
 
 import pytest
 import voluptuous as vol
 from bleak.backends.device import BLEDevice
-from bleak.exc import BleakError
+from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER
 from homeassistant.const import CONF_ADDRESS
@@ -72,7 +73,12 @@ def flow_conn(client):
 
 class _NoConfigChar(FakeClient):
     async def start_notify(self, char, cb):
-        raise BleakError(f"Characteristic {char} was not found!")
+        raise BleakCharacteristicNotFoundError(char)
+
+
+class _NeverAcknowledges(FakeClient):
+    async def write_gatt_char(self, *_a, **_k):
+        await asyncio.sleep(10)
 
 
 class _DroppedLink(FakeClient):
@@ -112,12 +118,25 @@ async def test_flow_bthome_non_pvvx_rejected(hass: HomeAssistant, enable_bluetoo
         patch("custom_components.pvvx_ota.config_flow.read_cfg", fast_read_cfg),
     ):
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
-    # silence is a link problem, not a verdict: retryable form error
-    assert r["type"] is FlowResultType.FORM and r["errors"] == {"base": "no_reply"}, r
-    # the sensor answered service discovery and has no config characteristic: that is "not pvvx"
+    # acknowledged the write over a live link and never answered (ATC1441 style): not pvvx, no retry loop
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "not_pvvx", r
+
+
+async def test_flow_missing_config_characteristic_is_not_pvvx(hass: HomeAssistant, enable_bluetooth):
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
     with flow_conn(_NoConfigChar()):
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "not_pvvx", r
+
+
+async def test_flow_silence_before_the_write_is_acknowledged_allows_retry(hass: HomeAssistant, enable_bluetooth):
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+    with (
+        flow_conn(_NeverAcknowledges()),
+        patch("custom_components.pvvx_ota.config_flow.read_cfg", fast_read_cfg),
+    ):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    assert r["type"] is FlowResultType.FORM and r["errors"] == {"base": "no_reply"}, r
 
 
 async def test_flow_link_error_while_probing_allows_retry(hass: HomeAssistant, enable_bluetooth):

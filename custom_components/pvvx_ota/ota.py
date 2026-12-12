@@ -14,7 +14,7 @@ import struct
 from collections.abc import Callable, Iterator
 from typing import Any, Protocol
 
-from bleak.exc import BleakError
+from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -85,7 +85,7 @@ class OtaSlowLink(OtaError):
 
 
 class NotPvvxError(OtaError):
-    """The device has no pvvx config characteristic or never answers command 0x55."""
+    """The sensor is reachable but is not pvvx: no config characteristic, or it acknowledged the 0x55 write and never answered."""
 
 
 class ProbeLinkError(NotPvvxError):
@@ -240,7 +240,7 @@ _COMMAND_NAMES = {0x23: "clock", 0x24: "tick step", 0x25: "calibration"}
 
 def _is_missing_characteristic(err: Exception) -> bool:
     """The sensor answered the service discovery and has no config characteristic (a real "not pvvx"), as opposed to a link error."""
-    return isinstance(err, KeyError) or "not found" in str(err).lower()
+    return isinstance(err, (KeyError, BleakCharacteristicNotFoundError))
 
 
 async def _transact(client: GattClient, request: bytes, timeout: float, expect: int = 0x55, log: bool = True) -> bytes:
@@ -251,15 +251,22 @@ async def _transact(client: GattClient, request: bytes, timeout: float, expect: 
         if data[:1] == bytes([expect]) and not reply.done():
             reply.set_result(bytes(data))
 
+    acknowledged = False
     try:
         async with asyncio.timeout(timeout):
             await client.start_notify(CFG_CHAR, on_notify)
             await client.write_gatt_char(CFG_CHAR, request, response=True)
+            acknowledged = True
             result = await reply
     except TimeoutError as err:
         # a pvvx device answers within milliseconds once connected
         _LOGGER.debug("No %#04x notification within %s s", expect, timeout)
+        connected = getattr(client, "is_connected", True)
         await _stop_notify_quietly(client)
+        if acknowledged and connected:
+            # the sensor took the write over a live link and stayed silent: it has the characteristic but is not pvvx
+            # (e.g. ATC1441 firmware), so retrying would never help
+            raise NotPvvxError(f"no answer to the {_COMMAND_NAMES.get(expect, 'version')} request") from err
         raise ProbeLinkError(f"no answer to the {_COMMAND_NAMES.get(expect, 'version')} request") from err
     except Exception as err:
         _LOGGER.debug("Config transaction failed: %s: %s", type(err).__name__, err if log else "(details withheld)")
