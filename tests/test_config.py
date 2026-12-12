@@ -237,6 +237,10 @@ def fast_batch(monkeypatch):
     )  # the cap of a quiet wait; tests of it set 30
 
 
+# every patch setup_cfg_entry started; the autouse fixture in conftest.py stops what a test did not
+STARTED_PATCHES: list = []
+
+
 async def setup_cfg_entry(hass, client, hw=10, version=0x59, options=None):
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -257,6 +261,7 @@ async def setup_cfg_entry(hass, client, hw=10, version=0x59, options=None):
     )
     for c in ctx:
         c.start()
+        STARTED_PATCHES.append(c)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     store = getattr(entry, "runtime_data", None)

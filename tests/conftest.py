@@ -97,3 +97,17 @@ def sensor_was_heard(request, monkeypatch):
     """Entry setup needs a connectable scanner to have heard the sensor; tests marked `unheard` say nobody did."""
     heard = None if request.node.get_closest_marker("unheard") else object()
     monkeypatch.setattr("custom_components.pvvx_ota.async_ble_device_from_address", lambda *a, **k: heard)
+
+
+@pytest.fixture(autouse=True)
+def stop_leaked_patches():
+    """Stop the patches `setup_cfg_entry` started and its caller did not stop, so no test changes the next one.
+
+    `setup_cfg_entry` starts patches and hands them back to the caller; a caller that drops them would otherwise leave
+    `FirmwareSource` and friends patched for the rest of the run, and the result depended on the test order.
+    """
+    yield
+    from .test_config import STARTED_PATCHES
+
+    while STARTED_PATCHES:
+        STARTED_PATCHES.pop().stop()
