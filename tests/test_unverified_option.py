@@ -9,6 +9,7 @@ from custom_components.pvvx_ota.firmware import FirmwareSource, choose_target
 
 from .test_beta import cat, setup_beta_entry
 from .test_ota import image
+from .translated import raises_key
 
 NEW = {"version": 0x60, "custom": ["bin/ATC_v60.bin", "bin/MHO_C401_v60.bin", "?", "bin/MHO_C401N_v60.bin"]}
 
@@ -28,9 +29,11 @@ def test_the_option_offers_the_catalog_release():
     assert t.version == 0x60 and not t.pinned and t.held_back is None
 
 
-def test_without_a_known_board_the_newest_verified_version_is_named():
-    t = choose_target(cat(**NEW), 2, False)  # hardware id 2 has no image: no board, nothing installable
-    assert t.version == 0x59 and t.pinned and t.held_back == 0x60
+def test_without_a_verified_image_for_the_board_nothing_is_offered():
+    assert choose_target(cat(**NEW), 2, False) is None  # hardware id 2 has no image at all
+    other = cat(version=0x60, custom=["bin/NOSUCHBOARD_v60.bin"])
+    assert choose_target(other, 0, False) is None  # a board the pinned table does not know
+    assert choose_target(other, 0, False, True).version == 0x60  # with the option the catalog decides
 
 
 def test_a_beta_does_not_need_the_option():
@@ -85,5 +88,68 @@ async def test_a_sensor_below_the_verified_release_is_told_why_it_stops_there(ha
         hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_VERSION: 0x58})
         assert "V6.0 is out but not verified yet; offering V5.9" in entity.release_summary
         assert entity.latest_version == "5.9"
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_nothing_is_offered_for_a_board_without_a_verified_image(hass: HomeAssistant, enable_bluetooth):
+    entry, downloads, ctx = await setup_beta_entry(hass, cat(version=0x60, custom=["bin/NOSUCHBOARD_v60.bin"]))
+    try:
+        assert hass.states.get("update.atc_000001").attributes["latest_version"] is None
+        with raises_key("no_verified_firmware"):
+            await hass.services.async_call(DOMAIN, "flash_latest", {"entity_id": "update.atc_000001"}, blocking=True)
+        assert downloads == []
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_named_unverified_version_still_works_with_the_option_off(hass: HomeAssistant, enable_bluetooth):
+    entry, downloads, ctx = await setup_beta_entry(hass, cat(**NEW))
+    try:
+        await hass.services.async_call(
+            DOMAIN, "flash_latest", {"entity_id": "update.atc_000001", "version": "6.0"}, blocking=True
+        )
+        assert downloads == ["bin/ATC_v60.bin"]
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_newer_sensor_is_never_downgraded_without_a_version(hass: HomeAssistant, enable_bluetooth):
+    entry, downloads, ctx = await setup_beta_entry(hass, cat(version=0x62, custom=NEW["custom"]))
+    try:
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_VERSION: 0x61})
+        entity = hass.data["entity_components"]["update"].get_entity("update.atc_000001")
+        assert entity.latest_version == "5.9"
+        for call in (
+            lambda: hass.services.async_call(DOMAIN, "flash_latest", {"entity_id": "update.atc_000001"}, blocking=True),
+            lambda: entity.async_install(None, False),
+        ):
+            with raises_key("installed_newer_than_offered"):
+                await call()
+        assert downloads == []
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_the_installed_catalog_release_is_flashed_again_instead_of_a_downgrade(
+    hass: HomeAssistant, enable_bluetooth
+):
+    entry, downloads, ctx = await setup_beta_entry(hass, cat(**NEW))
+    try:
+        entity = hass.data["entity_components"]["update"].get_entity("update.atc_000001")
+        plan = entity._latest_plan(cat(**NEW), 0x60, 0)
+        assert plan.version == 0x60 and not plan.pinned
+        assert entity._latest_plan(cat(**NEW), 0x58, 0).version == 0x59  # below the offered one: the pinned release
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_the_held_back_hint_shows_next_to_the_beta_note(hass: HomeAssistant, enable_bluetooth):
+    entry, downloads, ctx = await setup_beta_entry(hass, cat(**NEW), options={"beta": True})
+    try:
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_VERSION: 0x58})
+        entity = hass.data["entity_components"]["update"].get_entity("update.atc_000001")
+        assert "staying on stable" in entity.release_summary
+        assert "V6.0 is out but not verified yet" in entity.release_summary
     finally:
         [c.stop() for c in ctx]

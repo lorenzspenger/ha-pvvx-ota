@@ -98,9 +98,10 @@ class Target:
     held_back: int | None = None  # the newer, unverified release the catalog lists but that is not offered
 
 
-def _stable_target(catalog: Catalog, hw_id: int | None, unverified_ok: bool) -> Target:
+def _stable_target(catalog: Catalog, hw_id: int | None, unverified_ok: bool) -> Target | None:
     """The catalog's stable release; unless the unverified option is on, the newest verified release that has a pinned
-    image for this sensor's board when the catalog's one is not verified."""
+    image for this sensor's board when the catalog's one is not verified; None when no verified release has an image
+    for the board."""
     if unverified_ok or catalog.version in VERIFIED_VERSIONS:
         return Target(catalog.version)
     try:
@@ -108,14 +109,19 @@ def _stable_target(catalog: Catalog, hw_id: int | None, unverified_ok: bool) -> 
     except FirmwareError:
         board = None
     allowed = installable_versions(board, hw_id)
-    return Target(allowed[-1] if allowed else max(VERIFIED_VERSIONS), pinned=True, held_back=catalog.version)
+    if not allowed:
+        return None
+    return Target(allowed[-1], pinned=True, held_back=catalog.version)
 
 
-def choose_target(catalog: Catalog, hw_id: int | None, beta_wanted: bool, unverified_ok: bool = False) -> Target:
+def choose_target(catalog: Catalog, hw_id: int | None, beta_wanted: bool, unverified_ok: bool = False) -> Target | None:
     """The newest verified release unless ``unverified_ok`` (the catalog's stable release, verified or not), or the beta
     when the beta option is on AND a beta image exists for this hardware, passes the same board check as stable images
-    and is newer than the stable release (never a downgrade by itself)."""
+    and is newer than the stable release (never a downgrade by itself). None: nothing is offered (no verified release
+    has an image for this board)."""
     stable = _stable_target(catalog, hw_id, unverified_ok)
+    if stable is None:
+        return None
     if not beta_wanted:
         return stable
     src, why = catalog.beta_source_for(hw_id)
