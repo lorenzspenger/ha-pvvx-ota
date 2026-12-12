@@ -669,13 +669,12 @@ class PvvxUpdateEntity(UpdateEntity):
 
     # -- install -------------------------------------------------------
     def _latest_plan(self, catalog: Catalog, ver: int | None, hw: int | None) -> Target:
-        """What a request without a version flashes: the offered release; when only a verified older release is offered and
-        the sensor runs something newer, the installed release again (if the catalog still has it) - never an older one
-        by itself."""
+        """What a request without a version flashes: the offered release; when the sensor runs something newer, the
+        installed release again (if the catalog still has it) - never an older one by itself."""
         offered = choose_target(catalog, hw, self.beta_wanted, self.unverified_wanted)
         if offered is None:
             raise validation_error("no_verified_firmware", name=self._name)
-        if not offered.pinned or offered.is_beta or ver is None or ver <= offered.version:
+        if ver is None or ver <= offered.version:
             return offered
         if ver == catalog.version:
             return Target(ver)
@@ -736,8 +735,8 @@ class PvvxUpdateEntity(UpdateEntity):
         target = choose_target(catalog, self._hw_id, self.beta_wanted, self.unverified_wanted)
         if target is not None and wanted == target.version and not target.is_beta and not target.pinned:
             return None  # the offered release: the latest path, no pinned image needed
-        if wanted == catalog.version and (target is None or not target.is_beta):
-            return wanted  # the catalog's release asked for by name, verified or not: its image comes from the catalog
+        if wanted == catalog.version and wanted not in VERIFIED_VERSIONS:
+            return wanted  # an unverified catalog release asked for by name: its image comes from the catalog
         self._pin(wanted, self._hw_id, catalog)  # refuses before the queue and before any connection
         return wanted
 
@@ -973,7 +972,7 @@ class PvvxUpdateEntity(UpdateEntity):
                             wanted, plan = plan.version, None  # the newest verified release, not the catalog's
                     elif local is None and wanted is not None:
                         assert catalog is not None
-                        if wanted == catalog.version:
+                        if wanted == catalog.version and wanted not in VERIFIED_VERSIONS:
                             plan = Target(wanted)  # the catalog's release asked for by name
                     if local is None and wanted is not None and plan is None:
                         assert catalog is not None

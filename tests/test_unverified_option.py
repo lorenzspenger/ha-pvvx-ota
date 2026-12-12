@@ -153,3 +153,56 @@ async def test_the_held_back_hint_shows_next_to_the_beta_note(hass: HomeAssistan
         assert "V6.0 is out but not verified yet" in entity.release_summary
     finally:
         [c.stop() for c in ctx]
+
+
+async def test_a_named_catalog_release_works_while_a_beta_is_offered(hass: HomeAssistant, enable_bluetooth):
+    entry, downloads, ctx = await setup_beta_entry(
+        hass, cat(**NEW, betaver=0x61, betafw=["bin/ATC_v61.bin"]), options={"beta": True}
+    )
+    try:
+        entity = hass.data["entity_components"]["update"].get_entity("update.atc_000001")
+        assert await entity._async_wanted("6.0") == 0x60  # unverified catalog release: its image from the catalog
+        await hass.services.async_call(
+            DOMAIN, "flash_latest", {"entity_id": "update.atc_000001", "version": "6.0"}, blocking=True
+        )
+        assert downloads == ["bin/ATC_v60.bin"]
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_named_verified_catalog_release_uses_the_pinned_image_with_beta_on(
+    hass: HomeAssistant, enable_bluetooth
+):
+    pinned_downloads = []
+
+    async def download_pinned(self, pin):
+        pinned_downloads.append(pin.version)
+        return image(500)
+
+    with patch.object(FirmwareSource, "async_download_pinned", download_pinned):
+        entry, downloads, ctx = await setup_beta_entry(
+            hass, cat(betaver=0x60, betafw=["bin/ATC_v60.bin"]), options={"beta": True}
+        )
+        try:
+            await hass.services.async_call(
+                DOMAIN, "flash_latest", {"entity_id": "update.atc_000001", "version": "5.9"}, blocking=True
+            )
+            assert pinned_downloads == [0x59] and downloads == []
+        finally:
+            [c.stop() for c in ctx]
+
+
+async def test_a_sensor_on_a_newer_beta_is_not_downgraded_by_a_request_without_a_version(
+    hass: HomeAssistant, enable_bluetooth
+):
+    entry, downloads, ctx = await setup_beta_entry(hass, cat())  # catalog 5.9 (verified), no beta offered
+    try:
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_VERSION: 0x60})
+        entity = hass.data["entity_components"]["update"].get_entity("update.atc_000001")
+        with raises_key("installed_newer_than_offered"):
+            await hass.services.async_call(DOMAIN, "flash_latest", {"entity_id": "update.atc_000001"}, blocking=True)
+        with raises_key("installed_newer_than_offered"):
+            await entity.async_install(None, False)
+        assert downloads == []
+    finally:
+        [c.stop() for c in ctx]
