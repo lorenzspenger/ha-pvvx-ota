@@ -79,3 +79,6 @@ PAIR_ATTEMPTS = (
 )
 FLASHER_URL = "https://pvvx.github.io/ATC_MiThermometer/TelinkMiFlasher.html"  # a placeholder in the strings (hassfest: no URLs there)
 WEAK_RSSI = -75  # dBm: below this a flash is likely slow (warned about, never refused)
+
+CONFIG_ENTRY_VERSION = 1  # config entry major version (a newer one is refused by async_migrate_entry)
+CONFIG_ENTRY_MINOR_VERSION = 2  # 1.1 -> 1.2 is a no-op marker before 1.0 freezes the entry data

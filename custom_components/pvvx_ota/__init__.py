@@ -15,8 +15,14 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from .config_flow import PvvxOtaConfigFlow
-from .const import CONF_BONDED_SCANNER, CONF_PIN_BONDED, DOMAIN, FIRST_READ_STAGGER
+from .const import (
+    CONF_BONDED_SCANNER,
+    CONF_PIN_BONDED,
+    CONFIG_ENTRY_MINOR_VERSION,
+    CONFIG_ENTRY_VERSION,
+    DOMAIN,
+    FIRST_READ_STAGGER,
+)
 from .errors import not_ready
 from .pairing import async_forget_bond_later, async_watch_package_version
 from .shared import PvvxConfigEntry, Shared, get_shared
@@ -56,7 +62,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_migrate_entry(hass: HomeAssistant, entry: PvvxConfigEntry) -> bool:
     """Bring an entry written by an older version up to the current version. 1.1 -> 1.2 changes nothing: it only marks the
     entry data and options layout that 1.0 keeps. An entry of a newer major version (downgrade) is refused."""
-    if entry.version > PvvxOtaConfigFlow.VERSION:
+    if entry.version > CONFIG_ENTRY_VERSION:
         _LOGGER.error(
             "%s: entry version %s.%s is newer than this integration supports",
             entry.title,
@@ -64,9 +70,9 @@ async def async_migrate_entry(hass: HomeAssistant, entry: PvvxConfigEntry) -> bo
             entry.minor_version,
         )
         return False
-    if entry.minor_version < PvvxOtaConfigFlow.MINOR_VERSION:
+    if entry.minor_version < CONFIG_ENTRY_MINOR_VERSION:
         old = f"{entry.version}.{entry.minor_version}"
-        hass.config_entries.async_update_entry(entry, minor_version=PvvxOtaConfigFlow.MINOR_VERSION)
+        hass.config_entries.async_update_entry(entry, minor_version=CONFIG_ENTRY_MINOR_VERSION)
         _LOGGER.info("%s: migrated config entry from %s to %s.%s", entry.title, old, entry.version, entry.minor_version)
     return True
 
