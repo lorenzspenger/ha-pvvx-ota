@@ -39,6 +39,8 @@ from .const import (
     CONF_POLL_INTERVAL,
     CONF_UNVERIFIED,
     CONF_VERSION,
+    CONFIG_ENTRY_MINOR_VERSION,
+    CONFIG_ENTRY_VERSION,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
     FLASHER_URL,
@@ -120,7 +122,8 @@ class PairOutcome:
 class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the flow."""
 
-    VERSION = 1
+    VERSION = CONFIG_ENTRY_VERSION
+    MINOR_VERSION = CONFIG_ENTRY_MINOR_VERSION
 
     @staticmethod
     @callback

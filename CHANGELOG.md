@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Firmware that is newer than the integration has verified is no longer offered by default**, so *Update all* does not install it. The new sensor option *Offer unverified firmware* offers it.
+- **Repairs:** the *TX power too high for a coin cell* repair issue is now removed together with the sensor.
 
 ## 0.27.0
 
