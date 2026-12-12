@@ -4,6 +4,7 @@
 
 - **Firmware that is newer than the integration has verified is no longer offered by default**, so *Update all* does not install it. The new sensor option *Offer unverified firmware* offers it.
 - **Repairs:** the *TX power too high for a coin cell* repair issue is now removed together with the sensor.
+- **Install steps for Home Assistant 2026.11+** (Marketplace) in the README.
 
 ## 0.27.0
 
