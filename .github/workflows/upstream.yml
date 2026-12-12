@@ -1,15 +1,18 @@
 name: Upstream
 
 # Early warning, not a gate: the suite against newer Home Assistant than requirements_test.txt pins. Runs weekly and on
-# demand only, never on push or pull_request, so it cannot block normal CI. A red run shows up in the Actions tab; each
-# variant is its own job and fails alone (fail-fast off, continue-on-error only on the experimental ones).
+# demand only, never on push or pull_request, so it cannot block normal CI. Each variant is its own job and fails alone.
 #
-# * stable: the newest released pytest-homeassistant-custom-component (it pins the Home Assistant it was built for and
-#   can lag a release or two behind Home Assistant itself).
-# * beta:   the newest Home Assistant pre-release. pytest-homeassistant-custom-component has no pre-releases on PyPI, so
-#   its newest release is installed first and `homeassistant` is then upgraded over its pin with --pre. pip reports the
-#   version conflict; that is expected. The step fails if no pre-release was installed (no beta running right now).
-# * dev:    Home Assistant's `dev` branch from GitHub over the same test helper. Heavy and the least stable; allowed to fail.
+# * stable: the newest released pytest-homeassistant-custom-component with the Home Assistant it pins (the test helper
+#   can lag a release or two behind Home Assistant). Must pass: its failure fails the run.
+# * latest: the newest Home Assistant release on PyPI, installed over the helper's pin. Skipped while the helper already
+#   pins it. Often fails while the helper lags (it needs the matching release); that is shown, not hidden.
+# * beta:   the newest Home Assistant pre-release, only while it is newer than the newest release; otherwise skipped.
+# * dev:    Home Assistant's `dev` branch from GitHub. Heavy and the least stable.
+#
+# latest, beta and dev may fail without failing the run (continue-on-error), so every variant writes a line to the job
+# summary and a failure raises an error annotation: open the run's summary page to see them all at a glance.
+# scripts/upstream_ha.py picks the version and verifies that exactly that one was installed.
 
 on:
   schedule:
@@ -27,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [stable, beta, dev]
+        variant: [stable, latest, beta, dev]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -37,17 +40,34 @@ jobs:
         run: |
           pip install pytest-homeassistant-custom-component
           # the Bluetooth libraries Home Assistant's bluetooth component needs (requirements_test.txt lists them, unpinned here)
-          pip install bleak-retry-connector bluetooth-adapters bluetooth-auto-recovery bluetooth-data-tools dbus-fast habluetooth aiousbwatcher serialx
-      - name: Home Assistant beta
-        if: matrix.variant == 'beta'
-        run: |
-          pip install --pre --upgrade homeassistant
-          python -c "import re, homeassistant.const as c; assert re.search(r'b\\d', c.__version__), f'no Home Assistant beta available, installed {c.__version__}'"
-      - name: Home Assistant dev branch
-        if: matrix.variant == 'dev'
-        run: pip install --upgrade "homeassistant @ git+https://github.com/home-assistant/core@dev"
+          pip install bleak-retry-connector bluetooth-adapters bluetooth-auto-recovery bluetooth-data-tools dbus-fast habluetooth aiousbwatcher serialx pytest-cov
+      - name: Pick the Home Assistant version
+        id: pick
+        run: python scripts/upstream_ha.py select "${{ matrix.variant }}" | tee -a "$GITHUB_OUTPUT"
+      - name: Install Home Assistant ${{ matrix.variant }}
+        if: steps.pick.outputs.skip == '' && steps.pick.outputs.spec != ''
+        run: pip install --upgrade "${{ steps.pick.outputs.spec }}"  # the helper pins another version: pip reports that conflict as a warning, the install still happens
+      - name: Check that the intended Home Assistant is installed
+        if: steps.pick.outputs.skip == ''
+        run: python scripts/upstream_ha.py verify "${{ steps.pick.outputs.expect }}"
       - name: Versions under test
+        if: steps.pick.outputs.skip == ''
+        run: pip list 2>/dev/null | grep -iE "^(homeassistant|pytest-homeassistant-custom-component|habluetooth|bleak|bleak-retry-connector|httpx2?) "
+      - name: pytest
+        id: tests
+        if: steps.pick.outputs.skip == ''
+        # Home Assistant 2026.12 and newer alias httpx to httpx2 when it is imported first, but pytest's respx plugin
+        # imports httpx while the plugins load: import homeassistant before pytest starts.
+        run: python -c "import homeassistant, sys, pytest; sys.exit(pytest.main(sys.argv[1:]))" -q -p no:cacheprovider
+      - name: Summary
+        if: always()
         run: |
-          python -c "import homeassistant.const as c; print('homeassistant', c.__version__)"
-          pip list 2>/dev/null | grep -iE "^(homeassistant|pytest-homeassistant-custom-component|habluetooth|bleak|bleak-retry-connector) "
-      - run: pytest -q -p no:cacheprovider
+          if [ -n "${{ steps.pick.outputs.skip }}" ]; then
+            line="skipped: ${{ steps.pick.outputs.skip }}"
+          elif [ "${{ steps.tests.outcome }}" = "success" ]; then
+            line="passed on Home Assistant $(python -c 'import homeassistant.const as c; print(c.__version__)')"
+          else
+            line="FAILED (job status ${{ job.status }}, tests ${{ steps.tests.outcome || 'not reached' }}) on Home Assistant $(python -c 'import homeassistant.const as c; print(c.__version__)' 2>&1 | tail -1)"
+            echo "::error title=Upstream ${{ matrix.variant }}::$line"
+          fi
+          echo "- **${{ matrix.variant }}**: $line" >> "$GITHUB_STEP_SUMMARY"

@@ -23,3 +23,7 @@ jobs:
       - run: pytest -q --cov=custom_components/pvvx_ota --cov-branch --cov-report=term-missing --cov-report=json --cov-fail-under=95
       - name: Every module at 95 % or more
         run: python scripts/check_module_coverage.py 95
+      - name: Again in random order (finds tests that depend on the order)
+        run: |
+          pip install pytest-randomly==5.1.0
+          pytest -q -p no:cacheprovider
