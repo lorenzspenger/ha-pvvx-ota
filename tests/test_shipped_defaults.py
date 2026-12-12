@@ -32,6 +32,7 @@ DOCUMENTED_ENABLED_BY_DEFAULT = {
 }  # the update entity, Restore settings from before the last flash or reset, Refresh configuration
 DOCUMENTED_OPTION_DEFAULTS = {
     CONF_MIN_BATTERY_V: 2.5,
+    "offer_unverified": False,
     CONF_AUTO_CLOCK_SYNC: True,
     CONF_AUTO_RESTORE_ENCRYPTION: True,
     CONF_POLL_INTERVAL: "3d",

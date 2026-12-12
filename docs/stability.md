@@ -22,7 +22,7 @@ Names and ids below are exactly what the code uses.
   * `smiley`: `off`, `happy`, `sad`, `ooo`, `frame_off`, `frame_happy`, `frame_sad`, `frame_ooo`
   * `adv_type`: `atc1441`, `pvvx`, `mi`, `bthome`
   * `screen_type`: `time`, `temperature`, `humidity`, `battery_percent`, `battery_voltage`, and `raw_<N>` for a reported value that is not listed; `external` is only ever reported, never selectable
-* The extra attributes of the update entity: `hardware_id`, `board`, `beta_version`, `beta_firmware_option`, `beta_status`, `last_error`, `expected_proxy`, `expected_proxy_rssi`, `queued_position`. An attribute that has no value is left out (all but `hardware_id`).
+* The extra attributes of the update entity: `hardware_id`, `board`, `beta_version`, `beta_firmware_option`, `unverified_firmware_option`, `beta_status`, `last_error`, `expected_proxy`, `expected_proxy_rssi`, `queued_position`. An attribute that has no value is left out (all but `hardware_id`).
 
 ### Config entry options
 
@@ -32,6 +32,7 @@ Names and ids below are exactly what the code uses.
 | `auto_clock_sync` | true / false | true |
 | `auto_restore_encryption` | true / false | true |
 | `device_poll_interval` | `1d`, `3d`, `7d`, `never` | `3d` |
+| `offer_unverified` | true / false (offer firmware newer than the newest verified release) | false |
 | `beta` | true / false (the *Beta firmware* switch writes it) | false |
 
 ### Actions

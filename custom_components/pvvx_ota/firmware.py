@@ -94,12 +94,28 @@ class Target:
     is_beta: bool = False
     source: str | None = None
     note: str | None = None
+    pinned: bool = False  # an older verified release: its image comes from the pinned table, not from firmware.json
+    held_back: int | None = None  # the newer, unverified release the catalog lists but that is not offered
 
 
-def choose_target(catalog: Catalog, hw_id: int | None, beta_wanted: bool) -> Target:
-    """Stable unless the beta option is on AND a beta image exists for this hardware, passes the same board check
-    as stable images and is newer than the stable release (never a downgrade by itself)."""
-    stable = Target(catalog.version)
+def _stable_target(catalog: Catalog, hw_id: int | None, unverified_ok: bool) -> Target:
+    """The catalog's stable release; unless the unverified option is on, the newest verified release that has a pinned
+    image for this sensor's board when the catalog's one is not verified."""
+    if unverified_ok or catalog.version in VERIFIED_VERSIONS:
+        return Target(catalog.version)
+    try:
+        board: str | None = catalog.board_for(hw_id)
+    except FirmwareError:
+        board = None
+    allowed = installable_versions(board, hw_id)
+    return Target(allowed[-1] if allowed else max(VERIFIED_VERSIONS), pinned=True, held_back=catalog.version)
+
+
+def choose_target(catalog: Catalog, hw_id: int | None, beta_wanted: bool, unverified_ok: bool = False) -> Target:
+    """The newest verified release unless ``unverified_ok`` (the catalog's stable release, verified or not), or the beta
+    when the beta option is on AND a beta image exists for this hardware, passes the same board check as stable images
+    and is newer than the stable release (never a downgrade by itself)."""
+    stable = _stable_target(catalog, hw_id, unverified_ok)
     if not beta_wanted:
         return stable
     src, why = catalog.beta_source_for(hw_id)

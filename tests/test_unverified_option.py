@@ -1,0 +1,89 @@
+"""The Offer unverified firmware option: by default only the newest verified release is offered."""
+
+from unittest.mock import patch
+
+from homeassistant.core import HomeAssistant
+
+from custom_components.pvvx_ota.const import CONF_VERSION, DOMAIN
+from custom_components.pvvx_ota.firmware import FirmwareSource, choose_target
+
+from .test_beta import cat, setup_beta_entry
+from .test_ota import image
+
+NEW = {"version": 0x60, "custom": ["bin/ATC_v60.bin", "bin/MHO_C401_v60.bin", "?", "bin/MHO_C401N_v60.bin"]}
+
+
+def test_a_verified_catalog_release_is_offered_as_before():
+    t = choose_target(cat(), 0, False)
+    assert t.version == 0x59 and not t.pinned and t.held_back is None
+
+
+def test_an_unverified_catalog_release_is_held_back_for_the_newest_verified_one():
+    t = choose_target(cat(**NEW), 0, False)
+    assert t.version == 0x59 and t.pinned and t.held_back == 0x60 and not t.is_beta
+
+
+def test_the_option_offers_the_catalog_release():
+    t = choose_target(cat(**NEW), 0, False, True)
+    assert t.version == 0x60 and not t.pinned and t.held_back is None
+
+
+def test_without_a_known_board_the_newest_verified_version_is_named():
+    t = choose_target(cat(**NEW), 2, False)  # hardware id 2 has no image: no board, nothing installable
+    assert t.version == 0x59 and t.pinned and t.held_back == 0x60
+
+
+def test_a_beta_does_not_need_the_option():
+    t = choose_target(cat(**NEW, betaver=0x61, betafw=["bin/ATC_v61.bin"]), 0, True)
+    assert t.is_beta and t.version == 0x61
+
+
+async def test_default_offers_and_flashes_the_pinned_verified_release(hass: HomeAssistant, enable_bluetooth):
+    pinned_downloads = []
+
+    async def download_pinned(self, pin):
+        pinned_downloads.append(pin.version)
+        return image(500)
+
+    with patch.object(FirmwareSource, "async_download_pinned", download_pinned):
+        entry, downloads, ctx = await setup_beta_entry(hass, cat(**NEW))
+        try:
+            st = hass.states.get("update.atc_000001")
+            assert st.attributes["latest_version"] == "5.9" and st.state == "off"
+            assert st.attributes["unverified_firmware_option"] is False
+            assert "V6.0 is out but not verified yet" not in (st.attributes["release_summary"] or "")  # up to date
+            await hass.services.async_call(DOMAIN, "flash_latest", {"entity_id": "update.atc_000001"}, blocking=True)
+            assert pinned_downloads == [0x59] and downloads == []
+            entry.runtime_data.end_session()
+            entry.runtime_data.quiet_until = 0.0
+            # an explicit 5.9 takes the same pinned path
+            await hass.services.async_call(
+                DOMAIN, "flash_latest", {"entity_id": "update.atc_000001", "version": "5.9"}, blocking=True
+            )
+            assert pinned_downloads == [0x59, 0x59] and downloads == []
+        finally:
+            [c.stop() for c in ctx]
+
+
+async def test_the_option_offers_and_flashes_the_unverified_release(hass: HomeAssistant, enable_bluetooth):
+    entry, downloads, ctx = await setup_beta_entry(hass, cat(**NEW), options={"offer_unverified": True})
+    try:
+        st = hass.states.get("update.atc_000001")
+        assert st.attributes["latest_version"] == "6.0" and st.state == "on"
+        assert st.attributes["unverified_firmware_option"] is True
+        assert "newer than this integration knows" in st.attributes["release_summary"]
+        await hass.services.async_call(DOMAIN, "flash_latest", {"entity_id": "update.atc_000001"}, blocking=True)
+        assert downloads == ["bin/ATC_v60.bin"]
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_sensor_below_the_verified_release_is_told_why_it_stops_there(hass: HomeAssistant, enable_bluetooth):
+    entry, downloads, ctx = await setup_beta_entry(hass, cat(**NEW))
+    try:
+        entity = hass.data["entity_components"]["update"].get_entity("update.atc_000001")
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_VERSION: 0x58})
+        assert "V6.0 is out but not verified yet; offering V5.9" in entity.release_summary
+        assert entity.latest_version == "5.9"
+    finally:
+        [c.stop() for c in ctx]

@@ -37,6 +37,7 @@ from .const import (
     CONF_PIN,
     CONF_PIN_BONDED,
     CONF_POLL_INTERVAL,
+    CONF_UNVERIFIED,
     CONF_VERSION,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
@@ -514,6 +515,7 @@ class PvvxOptionsFlow(OptionsFlow):
                 vol.Required(
                     CONF_AUTO_RESTORE_ENCRYPTION, default=opts.get(CONF_AUTO_RESTORE_ENCRYPTION, True)
                 ): selector.BooleanSelector(),
+                vol.Required(CONF_UNVERIFIED, default=opts.get(CONF_UNVERIFIED, False)): selector.BooleanSelector(),
                 vol.Required(
                     CONF_POLL_INTERVAL, default=opts.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)
                 ): selector.SelectSelector(

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Firmware that is newer than the integration has verified is no longer offered by default**, so *Update all* does not install it. The new sensor option *Offer unverified firmware* offers it.
+
 ## 0.27.0
 
 Git tag `v0.27.0`, manifest version `0.27.0`. Same code as 0.27.0-beta.5. Summary since 0.26.0:
