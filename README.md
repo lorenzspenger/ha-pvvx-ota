@@ -24,12 +24,22 @@ Home Assistant custom integration that updates and configures [pvvx ATC_MiThermo
 
 ## Install
 
-1. HACS → three-dot menu → *Custom repositories* → add `https://github.com/lorenzspenger/ha-pvvx-ota`, type *Integration*.
-2. Open the repository in HACS, *Download*, restart Home Assistant. (Manual: copy `custom_components/pvvx_ota` into `<config>/custom_components/`.)
+Home Assistant **2026.11 or newer** (HACS is built in as the *Marketplace*):
+
+1. *Settings → Marketplace* → *Add from link* (top right), enter `lorenzspenger/ha-pvvx-ota` (or the full GitHub URL), choose type *Integration* if asked, *Add*. The first time, the Marketplace asks you to connect GitHub.
+2. Open the repository in the list, *Install*, confirm the version. Then add the integration (see Setup); restart Home Assistant if a repair says so.
+
+Home Assistant **2026.10** with HACS installed: HACS → three-dot menu → *Custom repositories* → add `https://github.com/lorenzspenger/ha-pvvx-ota`, type *Integration*; open the repository in HACS, *Download*, restart Home Assistant.
+
+Manual: copy `custom_components/pvvx_ota` into `<config>/custom_components/` and restart.
 
 ## Setup
 
 *Settings → Devices & services → Add integration → pvvx Thermometer OTA*, or accept a discovered sensor (it advertises as `ATC_xxxxxx`). The entry confirms with one Bluetooth connection. The update entity appears on the sensor's existing BTHome device.
+
+## Stability
+
+Which entities, actions, options and package contracts stay stable from 1.0 is listed in [docs/stability.md](docs/stability.md).
 
 ## Known issues
 

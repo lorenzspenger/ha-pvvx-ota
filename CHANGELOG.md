@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Install steps for Home Assistant 2026.11+** (HACS is the built-in Marketplace) in the README; the HACS check no longer ignores the brand check (the icon ships in `custom_components/pvvx_ota/brand/`).
+
 ## 0.27.0
 
 Git tag `v0.27.0`, manifest version `0.27.0`. Same code as 0.27.0-beta.5. Summary since 0.26.0:

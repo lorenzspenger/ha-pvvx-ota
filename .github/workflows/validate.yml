@@ -29,5 +29,3 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # no PR in home-assistant/brands (the icon ships in custom_components/pvvx_ota/brand/)
-          ignore: brands
