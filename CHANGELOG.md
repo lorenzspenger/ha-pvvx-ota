@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.27.0
+
+Git tag `v0.27.0`, manifest version `0.27.0`. Same code as 0.27.0-beta.5. Summary since 0.26.0:
+
+- **Recompile your proxies with the pairing package (now version 3).**
+- **Flashes across firmware 5.7/5.8** keep the encryption key, calibration, clock drift correction and settings; only comfort, trigger, reed-switch settings and the device name are reset.
+- **Safer flashing:** the version is checked after every flash, and a retry keeps key, calibration and settings.
+- **Automatic clock drift calibration** with a new *Clock drift* sensor (disabled by default).
+- **PIN sensors:** *Pair with PIN* replaces *Reconfigure* and works with Home Assistant 2026.12.
+- **New:** *Low power measurements* switch and repair issues for an unavailable paired proxy, too-high TX power on coin cells, an erased PIN and a lost calibration.
+- **Smaller fixes** to Restore, the battery check, `set_encryption`, unknown display boards, texts and diagnostics.
+
 ## 0.27.0-beta.5
 
 Git tag `v0.27.0-beta.5`, manifest version `0.27.0b5`.
