@@ -43,7 +43,10 @@ jobs:
           pip install bleak-retry-connector bluetooth-adapters bluetooth-auto-recovery bluetooth-data-tools dbus-fast habluetooth aiousbwatcher serialx pytest-cov
       - name: Pick the Home Assistant version
         id: pick
-        run: python scripts/upstream_ha.py select "${{ matrix.variant }}" | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/upstream_ha.py select "${{ matrix.variant }}" | tee -a "$GITHUB_OUTPUT"
       - name: Install Home Assistant ${{ matrix.variant }}
         if: steps.pick.outputs.skip == '' && steps.pick.outputs.spec != ''
         run: pip install --upgrade "${{ steps.pick.outputs.spec }}"  # the helper pins another version: pip reports that conflict as a warning, the install still happens

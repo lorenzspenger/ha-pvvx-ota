@@ -26,4 +26,6 @@ jobs:
       - name: Again in random order (finds tests that depend on the order)
         run: |
           pip install pytest-randomly==5.1.0
-          pytest -q -p no:cacheprovider
+          seed=${{ github.run_id }}
+          echo "random order, seed $seed: reproduce with  pytest -p randomly --randomly-seed=$seed" | tee -a "$GITHUB_STEP_SUMMARY"
+          pytest -q -p no:cacheprovider -p randomly --randomly-seed=$seed

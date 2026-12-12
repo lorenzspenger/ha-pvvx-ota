@@ -51,6 +51,8 @@ def select(variant: str) -> dict[str, str]:
 
 
 def verify(expect: str) -> None:
+    if not expect:
+        raise SystemExit("no expected Home Assistant version given: the selection step produced nothing")
     got = version("homeassistant")
     ok = bool(re.search(r"\.dev\d*$", got)) if expect == "dev" else Version(got) == Version(expect)
     print(f"homeassistant {got} installed, expected {expect}: {'ok' if ok else 'MISMATCH'}")
@@ -60,7 +62,10 @@ def verify(expect: str) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "select":
-        for key, value in select(sys.argv[2]).items():
+        chosen = select(sys.argv[2])
+        if not chosen["skip"] and not chosen["expect"]:
+            raise SystemExit(f"selection for {sys.argv[2]!r} is neither a version nor a skip: {chosen}")
+        for key, value in chosen.items():
             print(f"{key}={value}")
     elif len(sys.argv) == 3 and sys.argv[1] == "verify":
         verify(sys.argv[2])
