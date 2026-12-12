@@ -48,7 +48,7 @@ from .const import (
     POLL_CHOICES,
 )
 from .device import async_connected, connected_source
-from .ota import NotPvvxError, OtaError, PairingRequiredError, read_cfg
+from .ota import NotPvvxError, OtaError, PairingRequiredError, ProbeLinkError, read_cfg
 from .pairing import PairConnectError, async_pair, pairing_proxies
 from .registry import find_devices
 from .shared import get_shared
@@ -207,6 +207,10 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         except FirmwareBusyError:
             errors["base"] = "firmware_busy"
             return None
+        except ProbeLinkError as err:
+            _LOGGER.debug("No answer from %s while verifying: %s", address, err)
+            errors["base"] = "no_reply"
+            return None
         except NotPvvxError:
             return self.async_abort(reason="not_pvvx")
         except PairingRequiredError as err:
@@ -306,6 +310,10 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
             _LOGGER.info(
                 "%s: pairing through %s finished but the sensor still refuses (%s)", address, proxy.name, outcome.error
             )
+            return outcome
+        except ProbeLinkError as err:
+            _LOGGER.debug("%s: no answer after pairing through %s: %s", address, proxy.name, err)
+            outcome.error = "no_reply"
             return outcome
         except NotPvvxError:
             outcome.abort = "not_pvvx"

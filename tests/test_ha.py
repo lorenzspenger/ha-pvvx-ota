@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 import voluptuous as vol
 from bleak.backends.device import BLEDevice
+from bleak.exc import BleakError
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER
 from homeassistant.const import CONF_ADDRESS
@@ -69,6 +70,16 @@ def flow_conn(client):
     return patch(FLOW_CONN, fake)
 
 
+class _NoConfigChar(FakeClient):
+    async def start_notify(self, char, cb):
+        raise BleakError(f"Characteristic {char} was not found!")
+
+
+class _DroppedLink(FakeClient):
+    async def start_notify(self, char, cb):
+        raise BleakError("Disconnected")
+
+
 async def test_flow_bluetooth_confirmed_by_connecting(hass: HomeAssistant, enable_bluetooth):
     r = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc(service_data=BTHOME)
@@ -101,7 +112,22 @@ async def test_flow_bthome_non_pvvx_rejected(hass: HomeAssistant, enable_bluetoo
         patch("custom_components.pvvx_ota.config_flow.read_cfg", fast_read_cfg),
     ):
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    # silence is a link problem, not a verdict: retryable form error
+    assert r["type"] is FlowResultType.FORM and r["errors"] == {"base": "no_reply"}, r
+    # the sensor answered service discovery and has no config characteristic: that is "not pvvx"
+    with flow_conn(_NoConfigChar()):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "not_pvvx", r
+
+
+async def test_flow_link_error_while_probing_allows_retry(hass: HomeAssistant, enable_bluetooth):
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+    with flow_conn(_DroppedLink()):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    assert r["type"] is FlowResultType.FORM and r["errors"] == {"base": "no_reply"}
+    with flow_conn(FakeClient()), patch("custom_components.pvvx_ota.async_setup_entry", return_value=True):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    assert r["type"] is FlowResultType.CREATE_ENTRY
 
 
 async def test_flow_encrypted_advert_without_name(hass: HomeAssistant, enable_bluetooth):

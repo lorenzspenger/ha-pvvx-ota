@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A sensor at the edge of range is no longer reported as "not pvvx firmware":** when adding a sensor, no answer or a dropped link shows a retryable error (*Could not reach the sensor*) instead of aborting; actions on an existing sensor say the sensor did not answer.
 - **Firmware that is newer than the integration has verified is no longer offered by default**, so *Update all* does not install it. The new sensor option *Offer unverified firmware* offers it.
 - **Repairs:** the *TX power too high for a coin cell* repair issue is now removed together with the sensor.
 - **Install steps for Home Assistant 2026.11+** (Marketplace) in the README.

@@ -62,6 +62,28 @@ async def test_read_cfg_no_reply():
         await ota.read_cfg(FakeClient(no_reply=True), timeout=0.05)
 
 
+async def test_probe_timeout_and_link_errors_are_probe_link_errors():
+    class Dropped(FakeClient):
+        async def write_gatt_char(self, *_a, **_k):
+            raise ConnectionError("link lost")
+
+    with pytest.raises(ota.ProbeLinkError):
+        await ota.read_cfg(FakeClient(no_reply=True), timeout=0.05)
+    with pytest.raises(ota.ProbeLinkError, match="ConnectionError"):
+        await ota.read_cfg(Dropped())
+    assert issubclass(ota.ProbeLinkError, ota.NotPvvxError)
+
+
+async def test_missing_characteristic_is_a_plain_not_pvvx():
+    class Missing(FakeClient):
+        async def start_notify(self, char, cb):
+            raise RuntimeError(f"Characteristic {char} was not found!")
+
+    with pytest.raises(ota.NotPvvxError) as exc:
+        await ota.read_cfg(Missing())
+    assert not isinstance(exc.value, ota.ProbeLinkError)
+
+
 async def test_flash_ok():
     c, pct = FakeClient(), []
     fw = image(200)
@@ -556,3 +578,10 @@ async def test_a_normal_link_is_not_probed_again_or_stopped(monkeypatch):
     c = Paced(0)
     result = await ota.flash(c, image(2000))
     assert c.marker_sent and c.param_requests == 3 and result["blocks"] > 0  # only the three initial requests
+
+
+async def test_silent_probe_on_a_bonded_link_is_still_a_silent_link_error():
+    from custom_components.pvvx_ota.device import SilentLinkError, _verify_link
+
+    with pytest.raises(SilentLinkError):
+        await _verify_link(FakeClient(no_reply=True), "ATC")
