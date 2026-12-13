@@ -6,6 +6,8 @@ Home Assistant custom integration that updates and configures [pvvx ATC_MiThermo
 
 > **Risk notice.** Flashing over Bluetooth can fail (weak link, empty battery, bugs). The integration checks the image, refuses a low battery and stops a too-slow flash before the final step, so the old firmware normally keeps running, but a flash uses battery and an update may reset settings. **Use at your own risk, without warranty.** Try one sensor first and keep the [web flasher](https://pvvx.github.io/ATC_MiThermometer/TelinkMiFlasher.html) at hand.
 
+> **New here?** Read [Getting started](docs/getting-started.md) for the short path from install to first update. Unfamiliar words: [glossary](docs/glossary.md).
+
 ## What you get
 
 * An **update entity** per sensor: installed version read over Bluetooth, latest from pvvx's `firmware.json`, install with progress, release notes, optional beta firmware. *Update all* flashes your sensors one after another.
@@ -49,6 +51,7 @@ Which entities, actions, options and package contracts stay stable from 1.0 is l
 
 ## Documentation
 
+* [Getting started](docs/getting-started.md) and [glossary](docs/glossary.md)
 * [Use cases](docs/use-cases.md), [supported devices](docs/supported-devices.md), [supported functions](docs/supported-functions.md)
 * [Usage](docs/usage.md): entities, options, actions and flashing details
 * [Examples](docs/examples.md): automations
