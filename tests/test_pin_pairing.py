@@ -36,6 +36,7 @@ from .test_config import MAC, SAMPLE, fast_batch, patch_catalog, setup_cfg_entry
 from .test_ha import FLOW_CONN, fast_read_cfg, flow_conn, svc
 from .test_pin_bond import PROXY, Linked, connects, probe  # noqa: F401
 from .translated import raises_key
+from .waits import settle, wait_until
 
 SECRET_PIN = 424242
 
@@ -740,7 +741,6 @@ async def test_pair_checks_the_package_version(hass: HomeAssistant, monkeypatch)
 
 
 async def test_pair_waits_for_the_pairer_to_go_idle(hass: HomeAssistant, monkeypatch):
-    import asyncio
 
     monkeypatch.setattr(pairing, "PAIR_BUSY_APPEAR", 0.05)
     monkeypatch.setattr(pairing, "PAIR_AFTER_IDLE", 0.05)
@@ -748,18 +748,15 @@ async def test_pair_waits_for_the_pairer_to_go_idle(hass: HomeAssistant, monkeyp
     hass.states.async_set(entity_id, "off")
     calls = offer(hass, "proxy_1")
     order: list[str] = []
-
-    async def pairer():
-        hass.states.async_set(entity_id, "on")
-        await asyncio.sleep(0.3)
-        order.append("pairer done")
-        hass.states.async_set(entity_id, "off")
-
-    task = hass.async_create_task(pairer())
-    await pairing.async_pair(hass, PROXY_OFFER, MAC, SECRET_PIN, wait=0)
+    hass.states.async_set(entity_id, "on")  # the pairer is busy until the test says it is done
+    pair = hass.async_create_task(pairing.async_pair(hass, PROXY_OFFER, MAC, SECRET_PIN, wait=0))
+    await settle()
+    assert not pair.done() and len(calls) == 1  # it has called the proxy and waits for the pairer
+    order.append("pairer done")
+    hass.states.async_set(entity_id, "off")
+    await pair
     order.append("pair returned")
-    await task
-    assert order == ["pairer done", "pair returned"] and len(calls) == 1  # it did not return while the pairer was busy
+    assert order == ["pairer done", "pair returned"]  # it did not return while the pairer was busy
 
 
 async def test_pair_gives_up_waiting_for_a_stuck_pairer_and_falls_back_without_the_entity(
@@ -1109,15 +1106,12 @@ def forget_proxy(hass, busy_state):
 async def test_forget_waits_for_a_busy_pairer_then_calls(hass: HomeAssistant):
     calls, busy, scanner = forget_proxy(hass, "on")
 
-    async def pairer():
-        await asyncio.sleep(0.3)
-        assert not calls  # not called while busy
-        hass.states.async_set(busy, "off")
-
-    task = hass.async_create_task(pairer())
     with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
-        assert await pairing.async_forget_bond(hass, MAC, PROXY) is True
-    await task
+        forget = hass.async_create_task(pairing.async_forget_bond(hass, MAC, PROXY))
+        await settle()
+        assert not forget.done() and not calls  # not called while busy
+        hass.states.async_set(busy, "off")
+        assert await forget is True
     assert [dict(c.data) for c in calls] == [{"mac": MAC}]
 
 
@@ -1150,10 +1144,7 @@ async def test_removing_an_entry_does_not_wait_for_a_busy_pairer(hass: HomeAssis
         assert await asyncio.wait_for(hass.config_entries.async_remove(entry.entry_id), 5)
         assert calls == []  # removal returned while the forget still waits
         hass.states.async_set(busy, "off")
-        for _ in range(40):  # a background task is not awaited by async_block_till_done
-            if calls:
-                break
-            await asyncio.sleep(0.1)
+        await wait_until(lambda: calls)  # a background task is not awaited by async_block_till_done
     assert [dict(c.data) for c in calls] == [{"mac": MAC}]
 
 
@@ -1161,14 +1152,12 @@ async def test_forget_leaves_a_bond_made_again_during_the_wait(hass: HomeAssista
     calls, busy, scanner = forget_proxy(hass, "on")
     entry = bonded_entry(hass)  # the sensor was paired again: a new bond through the same proxy
 
-    async def pairer():
-        await asyncio.sleep(0.2)
-        hass.states.async_set(busy, "off")
-
-    task = hass.async_create_task(pairer())
     with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
-        assert await pairing.async_forget_bond(hass, MAC.lower(), PROXY.lower()) is False
-    await task
+        forget = hass.async_create_task(pairing.async_forget_bond(hass, MAC.lower(), PROXY.lower()))
+        await settle()
+        assert not forget.done()  # waiting for the busy pairer
+        hass.states.async_set(busy, "off")
+        assert await forget is False
     assert calls == []
     with patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]):
         # the entry itself does not count when it is the one being removed

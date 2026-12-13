@@ -21,6 +21,7 @@ from .test_eep_boundary import OLD_KEY, REPLACED, carried, carry_active, sensor
 from .test_lifecycle import HW0, ISSUE, UNCONFIRMED, flash
 from .test_verify_in_progress import entity_of, flashed, gated_read, start_check
 from .test_verify_resume import capture_timers
+from .waits import settle
 
 
 def failed_issue(hass):
@@ -225,7 +226,7 @@ async def test_ending_a_session_cancels_its_running_check(hass: HomeAssistant, e
         gate, read = gated_read(entity_of(hass))
         with read:
             task = await start_check(entry, start)
-            await asyncio.sleep(0.05)
+            await settle()  # the check is blocked on the gated read
             entry.runtime_data.end_session()
             await asyncio.wait({task}, timeout=2)
         assert task.cancelled()
@@ -272,7 +273,7 @@ async def test_an_old_check_that_finishes_after_a_newer_flash_began_leaves_it_al
         results, spy = spy_after_flash()
         with read, spy:
             task = await start_check(entry, start)
-            await asyncio.sleep(0.05)
+            await settle()  # the check is blocked on the gated read
             # begin_flash replaces the session without cancelling (as end_session does), so the old check is still waiting
             store.session = None
             new = store.begin_flash()

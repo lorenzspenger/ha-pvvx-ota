@@ -18,6 +18,7 @@ from custom_components.pvvx_ota.const import CONF_HW_ID, CONF_VERSION, DOMAIN
 from .fake_gatt import FakeClient
 from .test_ha import MAC, patch_catalog
 from .translated import raises_key
+from .waits import wait_until
 
 # 0x55, fw 5.9, flg, flg2, flg3, event_adv_cnt, adv(1 s), meas(4), rf(169 = 0.04 dBm), latency, step, hw(LYWSD03MMC), avg
 # flg 0xA3 = lp_measures | show_batt | advertising_type 3 (BTHome); flg2 0x05 = smiley 5
@@ -1143,10 +1144,9 @@ async def test_post_flash_check_really_runs_and_updates_the_version(hass: HomeAs
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         await hass.services.async_call(DOMAIN, "flash_latest", {"entity_id": "update.atc_000001"}, blocking=True)
-        for _ in range(100):  # the check runs as a background task shortly after the delay
-            await asyncio.sleep(0.05)
-            if hass.states.get("update.atc_000001").attributes["installed_version"] == "6.0":
-                break
+        await wait_until(  # the check runs as a background task shortly after the delay
+            lambda: hass.states.get("update.atc_000001").attributes["installed_version"] == "6.0"
+        )
         assert hass.states.get("update.atc_000001").attributes["installed_version"] == "6.0"
 
 
@@ -1296,12 +1296,8 @@ async def post_flash(hass, crypto_before: bool, has_key: bool, differ: bool = Fa
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         await hass.services.async_call(DOMAIN, "flash_latest", {"entity_id": "update.atc_000001"}, blocking=True)
-        for _ in range(100):  # the post-flash check and what follows run as a background task
-            await asyncio.sleep(0.05)
-            if state["n"] >= 3:
-                break
-        await asyncio.sleep(0.5)
-        await hass.async_block_till_done()
+        await wait_until(lambda: state["n"] >= 3)  # the post-flash check and what follows run as a background task
+        await hass.async_block_till_done(wait_background_tasks=True)
     return entry, state, clients
 
 

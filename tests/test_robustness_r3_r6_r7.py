@@ -14,6 +14,7 @@ from custom_components.pvvx_ota.ota import OtaError
 
 from .test_config import SAMPLE, fast_batch, setup_cfg_entry  # noqa: F401
 from .test_store_behaviour import setup  # noqa: F401
+from .waits import settle, wait_until
 
 SET0 = 1_790_000_000
 
@@ -87,33 +88,33 @@ async def test_late_batch_after_removal_creates_no_issue(setup):  # noqa: F811
 
 async def test_reload_waits_for_the_flash_to_end(setup, monkeypatch):  # noqa: F811
     hass, client, entry, store = setup
-    monkeypatch.setattr(store_mod, "RELOAD_RECHECK", 0.01)
+    monkeypatch.setattr(store_mod, "RELOAD_RECHECK", 0)  # look again on every loop turn
     reloads = []
     monkeypatch.setattr(hass.config_entries, "async_schedule_reload", lambda eid: reloads.append(eid))
     shared = get_shared(hass)
     shared.flashing_address = store.address
     store.async_reload_when_idle(lambda: True)
     store.async_reload_when_idle(lambda: True)  # a second request does not start a second wait
-    await asyncio.sleep(0.1)
+    await settle()
     assert reloads == []
     shared.flashing_address = None
     store.session = object()  # the post-flash check is pending
-    await asyncio.sleep(0.1)
+    await settle()
     assert reloads == []
     store.session = None
-    await asyncio.sleep(0.1)
+    await wait_until(lambda: reloads)
     assert reloads == [entry.entry_id]
 
 
 async def test_postponed_reload_is_skipped_when_no_longer_needed(setup, monkeypatch):  # noqa: F811
     hass, client, entry, store = setup
-    monkeypatch.setattr(store_mod, "RELOAD_RECHECK", 0.01)
+    monkeypatch.setattr(store_mod, "RELOAD_RECHECK", 0)  # look again on every loop turn
     reloads = []
     monkeypatch.setattr(hass.config_entries, "async_schedule_reload", lambda eid: reloads.append(eid))
     store.session = object()
     store.async_reload_when_idle(lambda: False)
     store.session = None
-    await asyncio.sleep(0.1)
+    await settle()  # the wait looks again on every loop turn, finds the sensor idle and the reload not needed
     assert reloads == []
 
 
@@ -136,7 +137,10 @@ async def test_failed_write_of_a_cancelled_caller_leaves_no_unretrieved_exceptio
     hass, client, entry, store = setup
     gate = asyncio.Event()
 
+    entered = asyncio.Event()
+
     async def failing_write(changes):
+        entered.set()
         await gate.wait()
         raise HomeAssistantError("connection lost")
 
@@ -144,7 +148,7 @@ async def test_failed_write_of_a_cancelled_caller_leaves_no_unretrieved_exceptio
     reported = []
     asyncio.get_running_loop().set_exception_handler(lambda _loop, ctx: reported.append(ctx))
     caller = asyncio.create_task(store.async_request({"screen_off": 1}))
-    await asyncio.sleep(0.2)  # the batch is on its way (BATCH_WINDOW is short in the tests)
+    await entered.wait()  # the batch is on its way
     caller.cancel()  # e.g. the service call timed out
     with pytest.raises(asyncio.CancelledError):
         await caller

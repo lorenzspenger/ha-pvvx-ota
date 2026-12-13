@@ -14,6 +14,7 @@ from .test_config import UPDATE, fast_batch, setup_cfg_entry  # noqa: F401
 from .test_eep_boundary import sensor
 from .test_lifecycle import HW0, flash
 from .test_verify_resume import capture_timers, flash_then_restart, run_resumed
+from .waits import settle
 
 
 def attrs(hass):
@@ -67,7 +68,7 @@ async def test_in_progress_stays_true_through_the_check_and_ends_after_success(
         gate, read = gated_read(entity_of(hass))
         with read:
             task = await start_check(entry, start)
-            await asyncio.sleep(0.05)
+            await settle()  # the check is blocked on the gated read
             assert attrs(hass)["in_progress"] is True and attrs(hass)["update_percentage"] is None
             gate.set()
             await task
@@ -140,7 +141,7 @@ async def test_in_progress_ends_when_the_check_is_cancelled(hass: HomeAssistant,
         gate, read = gated_read(entity_of(hass))
         with read:
             task = await start_check(entry, start)
-            await asyncio.sleep(0.05)
+            await settle()  # the check is blocked on the gated read
             assert attrs(hass)["in_progress"] is True
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
@@ -200,7 +201,7 @@ async def test_unload_during_the_check_does_not_leave_it_in_progress(hass: HomeA
         entity = entity_of(hass)
         with read:
             task = await start_check(entry, start)
-            await asyncio.sleep(0.05)
+            await settle()  # the check is blocked on the gated read
             assert attrs(hass)["in_progress"] is True
             assert await hass.config_entries.async_unload(entry.entry_id)
             await asyncio.gather(task, return_exceptions=True)

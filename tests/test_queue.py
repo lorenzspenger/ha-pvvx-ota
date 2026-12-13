@@ -15,6 +15,7 @@ from custom_components.pvvx_ota.ota import OTA_CHAR
 from .fake_gatt import FakeClient
 from .test_ha import patch_catalog
 from .translated import raises_key
+from .waits import settle, wait_until
 
 MAC_A, MAC_B = "A4:C1:38:00:00:0A", "A4:C1:38:00:00:0B"
 # 5.8 installed, hardware id 0 (in the test catalog): an update to 5.9 is available
@@ -83,14 +84,11 @@ async def test_two_parallel_installs_run_one_after_the_other(hass: HomeAssistant
         a = hass.async_create_task(
             hass.services.async_call("update", "install", {"entity_id": "update.sensor_a"}, blocking=True)
         )
-        for _ in range(100):
-            await asyncio.sleep(0.02)
-            if "A:started" in log:
-                break
+        await wait_until(lambda: "A:started" in log)
         b = hass.async_create_task(
             hass.services.async_call("update", "install", {"entity_id": "update.sensor_b"}, blocking=True)
         )
-        await asyncio.sleep(0.2)
+        await settle()
         st = hass.states.get("update.sensor_b")
         assert st.attributes["in_progress"] is True and st.attributes["update_percentage"] is None  # queued
         assert st.attributes["queued_position"] == 1
@@ -119,14 +117,11 @@ async def test_queue_is_first_come_first_served_with_positions(hass: HomeAssista
         a = hass.async_create_task(
             hass.services.async_call("update", "install", {"entity_id": "update.sensor_a"}, blocking=True)
         )
-        for _ in range(100):
-            await asyncio.sleep(0.02)
-            if "A:started" in log:
-                break
+        await wait_until(lambda: "A:started" in log)
         b = hass.async_create_task(
             hass.services.async_call("update", "install", {"entity_id": "update.sensor_b"}, blocking=True)
         )
-        await asyncio.sleep(0.1)
+        await settle()
         assert [e._name for e in get_shared(hass).waiting] == ["SENSOR_B"]
         gate.set()
         await asyncio.gather(a, b)
@@ -142,14 +137,11 @@ async def test_unload_while_queued_cancels_cleanly(hass: HomeAssistant, enable_b
         a = hass.async_create_task(
             hass.services.async_call("update", "install", {"entity_id": "update.sensor_a"}, blocking=True)
         )
-        for _ in range(100):
-            await asyncio.sleep(0.02)
-            if "A:started" in log:
-                break
+        await wait_until(lambda: "A:started" in log)
         b = hass.async_create_task(
             hass.services.async_call("update", "install", {"entity_id": "update.sensor_b"}, blocking=True)
         )
-        await asyncio.sleep(0.1)
+        await settle()
         assert len(get_shared(hass).waiting) == 1
         assert await hass.config_entries.async_unload(entries["B"].entry_id)  # B leaves while waiting
         await asyncio.gather(b, return_exceptions=True)
@@ -171,10 +163,7 @@ async def test_queued_job_gives_up_after_the_cap(hass: HomeAssistant, enable_blu
         a = hass.async_create_task(
             hass.services.async_call("update", "install", {"entity_id": "update.sensor_a"}, blocking=True)
         )
-        for _ in range(100):
-            await asyncio.sleep(0.02)
-            if "A:started" in log:
-                break
+        await wait_until(lambda: "A:started" in log)
         with patch("custom_components.pvvx_ota.update.QUEUE_TIMEOUT", 0.1):
             with raises_key("queue_timeout"):
                 await hass.services.async_call("update", "install", {"entity_id": "update.sensor_b"}, blocking=True)
