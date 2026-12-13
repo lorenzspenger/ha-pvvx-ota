@@ -216,7 +216,6 @@ class PvvxUpdateEntity(UpdateEntity):
         self._seen_read = -1  # the store's read counter at the last evaluation of an unconfirmed flash
         self._catalog: Catalog | None = None
         self._catalog_error: str | None = None
-        self._battery_note = ""  # why the last battery voltage lookup found nothing (for the log)
         self._queued_task: asyncio.Task[None] | None = None  # set while this entity waits in the firmware queue
         self._cancel_device_poll: Callable[[], None] | None = None
         self._poll_seconds_set: int | None = -1  # the interval the timer runs with (-1: none scheduled yet)
@@ -314,7 +313,7 @@ class PvvxUpdateEntity(UpdateEntity):
 
     @callback
     def _device_poll_due(self, _now: Any) -> None:
-        self._entry.async_create_task(self.hass, self._async_poll_device_and_write(), "pvvx_ota device poll")
+        self._entry.async_create_background_task(self.hass, self._async_poll_device_and_write(), "pvvx_ota device poll")
 
     async def _async_poll_device_and_write(self) -> None:
         await self._async_poll_device()
@@ -650,6 +649,9 @@ class PvvxUpdateEntity(UpdateEntity):
             await self._store_cfg.async_after_flash()  # uses the key the session still carries, if any
         except HomeAssistantError as err:
             _LOGGER.warning("%s: the work after the flash failed: %s", self._name, err)
+        except Exception:  # noqa: BLE001 - last resort: an unexpected error must not drop a carried key silently
+            _LOGGER.exception("%s: unexpected error in the work after the flash", self._name)
+            self._store_cfg.after_flash_crashed()
         finally:
             self._store_cfg.end_session(session)
 
@@ -784,14 +786,18 @@ class PvvxUpdateEntity(UpdateEntity):
         await self._async_flash(data, Path(path).name, force=force, skip_board_check=skip_board_check)
 
     def _battery_voltage(self) -> float | None:
-        """Battery voltage from the linked BTHome device's voltage sensor (no extra Bluetooth traffic), None if unknown.
+        """Battery voltage from the linked BTHome device's voltage sensor (no extra Bluetooth traffic), None if unknown."""
+        return self._battery_lookup()[0]
+
+    def _battery_lookup(self) -> tuple[float | None, str]:
+        """The voltage and a note on why it is unknown (for the log); free of side effects, so a state write may call it.
 
         Only a state reported within ``BATTERY_MAX_AGE`` counts, the BTHome platform's sensor wins over others, and
-        unavailable or unknown states are ignored. What was found is left in ``_battery_note`` for the log."""
-        self._battery_note = "no BTHome voltage sensor"
+        unavailable or unknown states are ignored."""
+        note = "no BTHome voltage sensor"
         device_id = self.registry_entry.device_id if self.registry_entry else None
         if device_id is None:
-            return None
+            return None, note
         now = dt_util.utcnow()
         fresh: list[tuple[bool, float]] = []  # (is the BTHome platform, volts)
         stale_age: timedelta | None = None
@@ -817,30 +823,29 @@ class PvvxUpdateEntity(UpdateEntity):
                 volts /= 1000
             fresh.append((ent.platform == "bthome", volts))
         if fresh:
-            return ([v for is_bthome, v in fresh if is_bthome] or [v for _, v in fresh])[0]
+            return ([v for is_bthome, v in fresh if is_bthome] or [v for _, v in fresh])[0], note
         if stale_age is not None:
             hours = BATTERY_MAX_AGE.total_seconds() / 3600
-            self._battery_note = (
-                f"last voltage report {stale_age.total_seconds() / 3600:.1f} h ago, older than {hours:.0f} h"
-            )
+            note = f"last voltage report {stale_age.total_seconds() / 3600:.1f} h ago, older than {hours:.0f} h"
         elif percent:
-            self._battery_note = "only a battery percentage is available, not converted to volts"
-        return None
+            note = "only a battery percentage is available, not converted to volts"
+        return None, note
 
     def _battery_unknown_note(self) -> str | None:
         """Why a flash would go ahead without a battery check (no fresh voltage known), None when a voltage is known."""
         if self._battery_voltage() is not None:
             return None
-        return f"battery level unknown ({self._battery_note}): a flash starts without a battery check"
+        return f"battery level unknown ({self._battery_lookup()[1]}): a flash starts without a battery check"
 
     def _check_battery(self, force: bool, record: dict[str, Any] | None = None) -> None:
         """Refuse to flash a nearly empty sensor (a flash that dies half way is not what you want)."""
         volts = self._battery_voltage()
         limit = float(self._entry.options.get(CONF_MIN_BATTERY_V, MIN_BATTERY_V))
         if volts is None:
+            note = self._battery_lookup()[1]
             if record is not None:
-                record["battery"] = f"unknown, not checked ({self._battery_note})"
-            _LOGGER.warning("%s: battery voltage unknown (%s); flashing anyway", self._name, self._battery_note)
+                record["battery"] = f"unknown, not checked ({note})"
+            _LOGGER.warning("%s: battery voltage unknown (%s); flashing anyway", self._name, note)
         elif volts < limit:
             if not force:
                 raise validation_error("battery_low", name=self._name, volts=f"{volts:.2f}", limit=f"{limit:.2f}")
@@ -1115,6 +1120,9 @@ class PvvxUpdateEntity(UpdateEntity):
                     session.write_marker()
                 raise
             finally:
+                shared.set_flashing(
+                    self.hass, None
+                )  # first: a raising restore below must not leave every write blocked
                 if session is not None:
                     session.transferring = False
                 before_end_marker = session is None or not session.end_marker_sent
@@ -1130,7 +1138,6 @@ class PvvxUpdateEntity(UpdateEntity):
                 if session is not None and not keep_carry and before_end_marker:
                     self._store_cfg.rollback_snapshot(session)  # nothing changed on the sensor: no comparison is due
                 self._store_cfg.last_flash = record
-                shared.set_flashing(self.hass, None)
                 self._attr_in_progress = False
                 self._attr_update_percentage = None
                 self._verifying = check_follows  # no gap between the transfer and the check

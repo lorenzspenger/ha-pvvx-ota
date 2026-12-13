@@ -513,6 +513,21 @@ class ConfigStore:
         elif self.snapshot != prior:
             self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_SNAPSHOT: prior})
 
+    def _undo_reset_snapshot(self, prior: dict[str, Any] | None) -> None:
+        """A reset failed after its snapshot was taken: the sensor still has those settings, so there is nothing to compare."""
+        if not self.entry_alive:
+            return
+        if prior is None:
+            self._settle()
+        elif self.snapshot != prior:
+            self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_SNAPSHOT: prior})
+
+    def after_flash_crashed(self) -> None:
+        """The after-flash work raised something unexpected: if a key was carried over the EEPROM boundary it is not known to be
+        written, so the user is told the key was replaced."""
+        if self.entry_alive and self.carry_active:
+            self._issue("encryption_key_replaced")
+
     def settle_failed_flash(self) -> None:
         """The check found the old version: the image was not applied, so the snapshot of that flash has nothing to compare."""
         self._settle()
@@ -982,14 +997,29 @@ class ConfigStore:
             # a batch is on the wire already and cannot take these changes: let it finish (its result belongs to its own
             # callers), then they go out in the next batch
             try:
-                await asyncio.shield(self._flush)
+                await self._await_flush()
             except Exception:  # noqa: BLE001 - reported to the callers of that batch
                 pass
         if self._pending and (self._flush is None or self._flush.done()):
-            self._flush = self.hass.async_create_task(self._flush_batch())
+            self._flush = self.entry.async_create_background_task(
+                self.hass, self._flush_batch(), "pvvx_ota batch write"
+            )
             self._flush.add_done_callback(self._flush_done)
         if self._flush is not None:
-            await asyncio.shield(self._flush)
+            await self._await_flush()
+
+    async def _await_flush(self) -> None:
+        """Wait for the batch task. The entry cancels its background tasks on unload: for a caller that is the batch being
+        dropped (as when it wakes after ``async_close``), not an error."""
+        flush = self._flush
+        assert flush is not None
+        try:
+            await asyncio.shield(flush)
+        except asyncio.CancelledError:
+            if flush.cancelled() and self._closed:
+                _LOGGER.debug("%s: entry unloaded, the waiting batch was dropped", self.name)
+                return
+            raise
 
     def _flush_done(self, task: asyncio.Task[None]) -> None:
         """Retrieve the flush task's exception: when every caller waiting for it was cancelled (a service call that timed
@@ -1614,11 +1644,18 @@ class ConfigStore:
             raw = await read_cfg_raw(client)
             cfgmod.require_verified(raw)
             self.set_raw(raw)
+            prior = self.snapshot
+            took_snapshot = self.settled
             if (
-                self.settled
+                took_snapshot
             ):  # an unsettled snapshot (a flash not yet compared or restored) stays: it holds the older settings
                 self.take_snapshot()  # the user may bring the old settings back with the restore button
-            echoed = await send_command(client, b"\x56", 0x55)
+            try:
+                echoed = await send_command(client, b"\x56", 0x55)
+            except BaseException:
+                if took_snapshot:
+                    self._undo_reset_snapshot(prior)  # the reset did not go through: no unsettled snapshot left behind
+                raise
         self.set_raw(echoed)
         snap = self.snapshot
         if not self._matches_snapshot(echoed) or (snap and snap.get("crypto") and not cfgmod.get(echoed, "adv_crypto")):
