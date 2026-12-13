@@ -12,6 +12,8 @@
 - **More reliable after errors:** a failing flash cleanup no longer blocks settings until a restart, a failed reset keeps *Restore*, and an unexpected error after a flash that carried an encryption key raises the *key replaced* repair issue.
 - **Clearer texts:** field descriptions in the setup dialog, a masked key field in `set_encryption`, and a hint to restart the proxy when several flashes through it fail.
 - **New docs:** *Getting started* and a glossary.
+- **Flashes across firmware 5.8 also keep the comfort limits** (the smiley's temperature and humidity range); if they cannot be written back, a repair issue lists them.
+- **Shutting down Home Assistant during a flash** no longer delays the shutdown: a transfer is stopped before the end and the sensor keeps its old firmware; a flash that was already sent is checked after the next start.
 
 ## 0.27.0
 
