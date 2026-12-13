@@ -624,9 +624,14 @@ class PvvxUpdateEntity(UpdateEntity):
     async def _async_read_device(self) -> None:
         shared = get_shared(self.hass)
         try:
-            async with shared.lock, async_connected(self.hass, self._address, self._name) as client:
-                raw = await read_cfg_raw(client)
-                await self._store_cfg.auto_clock(client, raw)  # in this connection anyway; never fatal
+            async with shared.lock:
+                if (
+                    self.hass.is_stopping
+                ):  # waited for the lock while Home Assistant began to stop: no new Bluetooth work
+                    raise ha_error("ha_stopping", name=self._name)
+                async with async_connected(self.hass, self._address, self._name) as client:
+                    raw = await read_cfg_raw(client)
+                    await self._store_cfg.auto_clock(client, raw)  # in this connection anyway; never fatal
         except PairingRequiredError as err:
             self._store_cfg.pairing_lost(err)
             raise ota_error(self._name, err) from err
@@ -1012,6 +1017,13 @@ class PvvxUpdateEntity(UpdateEntity):
         self._flash_task = asyncio.current_task()
         try:
             await self._async_flash_run(local, filename, force, skip_board_check, wanted)
+        except asyncio.CancelledError:
+            session = self._store_cfg.session
+            if self.hass.is_stopping and not (session is not None and session.end_marker_sent):
+                # queued, waiting for the reboot, downloading or connecting when Home Assistant stops: nothing was sent
+                asyncio.current_task().uncancel()  # type: ignore[union-attr]
+                raise ha_error("ha_stopping", name=self._name) from None
+            raise
         finally:
             self._flash_task = None
 
@@ -1184,9 +1196,15 @@ class PvvxUpdateEntity(UpdateEntity):
                 if session is not None and session.stop_requested:
                     # the entry is being unloaded before the end marker: the sensor keeps its old firmware
                     asyncio.current_task().uncancel()  # type: ignore[union-attr]
-                    text = "the integration was unloaded before the end marker; the sensor keeps its old firmware"
+                    stopping = self.hass.is_stopping
+                    text = (
+                        f"{'Home Assistant stopped' if stopping else 'the integration was unloaded'} before the end "
+                        "marker; the sensor keeps its old firmware"
+                    )
                     record["result"] = f"cancelled: {text}"
                     _LOGGER.warning("%s: flash cancelled: %s", self._name, text)
+                    if stopping:
+                        raise ha_error("ha_stopping", name=self._name) from None
                     raise flash_error(self._name, "unloaded", text) from None
                 if session is not None and session.end_marker_sent:
                     # cancelled after the end marker (shutdown): the image may have been applied, the next setup checks

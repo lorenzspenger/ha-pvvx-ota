@@ -1,14 +1,14 @@
 """The flash session: unload or removal while a flash runs, and per-sensor flash state."""
 
 import asyncio
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.pvvx_ota import config as cfg
-from custom_components.pvvx_ota import get_shared
+from custom_components.pvvx_ota import get_shared, ota
 from custom_components.pvvx_ota.const import CONF_VERIFY_PENDING, DOMAIN
 from custom_components.pvvx_ota.flash_session import FlashSession
 
@@ -244,7 +244,7 @@ async def test_ha_stopping_during_the_transfer_stops_it_cleanly_and_keeps_the_ol
         assert await stop_ha(hass) < 5  # bounded: the gate is never released
         await asyncio.gather(install, return_exceptions=True)
 
-        assert install.exception().translation_key == "flash_failed_unloaded"  # the clean stop, not a bare cancel
+        assert install.exception().translation_key == "ha_stopping"  # the clean stop, not a bare cancel
         assert session.stop_requested and "A" not in log  # nothing but the start went over: no data, no end marker
         assert not get_shared(hass).lock.locked() and get_shared(hass).flashing_address is None
         assert entry.runtime_data.session is None
@@ -309,7 +309,7 @@ async def test_ha_stopping_drops_a_queued_flash_and_the_one_running(hass: HomeAs
         assert await stop_ha(hass) < 5
         await asyncio.gather(first, queued, return_exceptions=True)
 
-        assert queued.cancelled() or isinstance(queued.exception(), HomeAssistantError)
+        assert queued.exception().translation_key == "ha_stopping"  # a clear refusal, not a bare cancel
         assert "B:started" not in log and "B" not in log  # the queued flash never ran
         assert not get_shared(hass).waiting and not get_shared(hass).lock.locked()
         assert CONF_VERIFY_PENDING not in entries["B"].data and entries["B"].runtime_data.session is None
@@ -369,7 +369,7 @@ async def test_ha_stopping_during_the_after_flash_work_puts_the_marker_back(hass
         entry = entries["A"]
         store = entry.runtime_data
         entity = hass.data["entity_components"]["update"].get_entity("update.sensor_a")
-        session = store.open_session(0x59, False)
+        session = store.open_session(0x58, False)
         session.state = "settling"
         assert CONF_VERIFY_PENDING not in entry.data
         started = asyncio.Event()
@@ -383,6 +383,47 @@ async def test_ha_stopping_during_the_after_flash_work_puts_the_marker_back(hass
             await started.wait()
             await stop_ha(hass)
         assert entry.data[CONF_VERIFY_PENDING]["state"] == "unconfirmed"
-        assert entry.data[CONF_VERIFY_PENDING]["expected"] == 0x59
+        assert entry.data[CONF_VERIFY_PENDING]["expected"] == 0x58
+
+        # the next start: the first successful read settles the unconfirmed flash and runs the after-flash work again
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        entity = hass.data["entity_components"]["update"].get_entity("update.sensor_a")
+        with patch("custom_components.pvvx_ota.store.ConfigStore.async_after_flash", AsyncMock()) as work:
+            await entity._async_read_device()
+            await hass.async_block_till_done()
+        work.assert_awaited_once()
+        assert CONF_VERIFY_PENDING not in entry.data
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_ha_stopping_at_the_last_status_read_writes_no_end_marker(hass: HomeAssistant, enable_bluetooth):
+    """The status read right before the end marker is the last chance: a stop there keeps the old firmware."""
+    entries, log, ctx = await setup_two(hass, None)
+    reached = asyncio.Event()
+    never = asyncio.Event()
+    real_status = ota._status
+
+    async def status(client, wt, where):
+        if where.startswith("after the last block"):
+            reached.set()
+            await never.wait()
+        await real_status(client, wt, where)
+
+    try:
+        entry = entries["A"]
+        with patch("custom_components.pvvx_ota.ota._status", status):
+            install = start_install(hass, "update.sensor_a")
+            await asyncio.wait_for(reached.wait(), 10)
+            session = entry.runtime_data.session
+            assert session.transferring and not session.end_marker_sent
+            assert await stop_ha(hass) < 5
+            await asyncio.gather(install, return_exceptions=True)
+        assert install.exception().translation_key == "ha_stopping"
+        assert not session.end_marker_sent and not get_shared(hass).lock.locked()
+        assert CONF_VERIFY_PENDING not in entry.data and entry.runtime_data.session is None
+        assert ir.async_get(hass).async_get_issue(DOMAIN, f"flash_failed_{MAC_A}") is None
     finally:
         [c.stop() for c in ctx]
