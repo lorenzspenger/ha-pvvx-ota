@@ -416,6 +416,14 @@
       "title": "{name}: Die Kalibrierung wurde beim Flash nicht übernommen",
       "description": "Der Flash hat die Temperatur- und Feuchte-Kalibrierung (Offsets) des Sensors auf die Werkswerte zurückgesetzt, und die gespeicherten Werte konnten nicht zurückgeschrieben werden (zum Beispiel, weil Home Assistant neu gestartet ist und der Sensor zu lange nicht erreichbar war). Die Offsets waren: Temperatur {temperature}, Feuchte {humidity} (? bedeutet unbekannt). Wenn du diesen Sensor kalibriert hattest, stelle sie mit den Zahlen für Temperatur- und Feuchte-Offset erneut ein (aktiviere sie vorher auf der Geräteseite des Sensors). Die Meldung verschwindet, wenn ein Offset gesetzt ist oder ein späterer Flash die Kalibrierung übernimmt."
     },
+    "calibration_not_carried_old_firmware": {
+      "title": "{name}: Die Kalibrierungs-Offsets wurden beim Flash nicht übernommen",
+      "description": "Der Sensor lief mit einer Firmware älter als 4.7, die die Temperatur- und Feuchte-Kalibrierung (Offsets) im Konfigurationsblock speichert, und die neue Firmware übernimmt sie nicht. Die Offsets waren: Temperatur {temperature} °C, Feuchte {humidity} %. Wenn du sie brauchst, stelle sie mit den Zahlen für Temperatur- und Feuchte-Offset erneut ein (aktiviere sie vorher auf der Geräteseite des Sensors). Die Meldung verschwindet, wenn ein Offset gesetzt wird oder du bei der Meldung Ignorieren wählst."
+    },
+    "calibration_not_carried_old_firmware_47": {
+      "title": "{name}: Die Kalibrierungs-Offsets wurden beim Flash nicht übernommen",
+      "description": "Der Sensor lief mit einer Firmware älter als 4.7, die die Temperatur- und Feuchte-Kalibrierung (Offsets) im Konfigurationsblock speichert, und Firmware 4.7 übernimmt sie nicht und hat keine Einstellung dafür. Die Offsets waren: Temperatur {temperature} °C, Feuchte {humidity} %. Aktualisiere auf Firmware 4.8 oder neuer, um sie mit den Zahlen für die Offsets erneut einzustellen. Die Meldung verschwindet, wenn du bei der Meldung Ignorieren wählst."
+    },
     "calibration_not_carried_fixable": {
       "title": "{name}: Die Kalibrierung wurde beim Flash nicht übernommen",
       "fix_flow": {

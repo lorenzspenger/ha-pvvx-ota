@@ -416,6 +416,14 @@
       "title": "{name}: the calibration was not carried over the flash",
       "description": "The flash reset the sensor's temperature and humidity calibration (offsets) to the factory values, and the saved values could not be written back (for example because Home Assistant restarted and the sensor was out of reach for too long). The offsets were: temperature {temperature}, humidity {humidity} (? means unknown). If you had calibrated this sensor, set them again with the temperature and humidity offset numbers (enable them on the sensor's device page first). It clears when an offset is set or a later flash carries the calibration."
     },
+    "calibration_not_carried_old_firmware": {
+      "title": "{name}: the calibration offsets were not carried over the flash",
+      "description": "The sensor ran a firmware older than 4.7, which keeps the temperature and humidity calibration (offsets) in its configuration block, and the new firmware does not take them over. The offsets were: temperature {temperature} °C, humidity {humidity} %. If you want them, set them again with the temperature and humidity offset numbers (enable them on the sensor's device page first). It clears when an offset is set or when you select Ignore on the repair."
+    },
+    "calibration_not_carried_old_firmware_47": {
+      "title": "{name}: the calibration offsets were not carried over the flash",
+      "description": "The sensor ran a firmware older than 4.7, which keeps the temperature and humidity calibration (offsets) in its configuration block, and firmware 4.7 does not take them over or have a setting for them. The offsets were: temperature {temperature} °C, humidity {humidity} %. Update to firmware 4.8 or newer to set them again with the offset numbers. It clears when you select Ignore on the repair."
+    },
     "calibration_not_carried_fixable": {
       "title": "{name}: the calibration was not carried over the flash",
       "fix_flow": {

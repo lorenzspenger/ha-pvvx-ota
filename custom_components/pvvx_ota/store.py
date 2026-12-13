@@ -205,8 +205,9 @@ class ConfigStore:
 
     @property
     def reload_busy(self) -> bool:
-        """This sensor is being flashed or its post-flash check is pending: an unload now would cancel the work."""
-        return self.flashing or self.session is not None
+        """This sensor is being flashed or its post-flash check is pending (also after a restart, before the resumed check has
+        opened its session: the marker is still in the entry): an unload now would cancel the work."""
+        return self.flashing or self.session is not None or CONF_VERIFY_PENDING in self.entry.data
 
     @callback
     def async_reload_when_idle(self, still_needed: Callable[[], bool]) -> None:
@@ -385,9 +386,15 @@ class ConfigStore:
             self._clear_issue("tx_power_vbat_coin_cell")
         self._check_stranded_carry(raw)
         if ver is not None and (self.entry.data.get(CONF_VERSION), self.entry.data.get(CONF_HW_ID)) != (ver, hw):
+            had_coef = (self.entry.data.get(CONF_VERSION) or 0) >= calibmod.MIN_VERSION
             self.hass.config_entries.async_update_entry(
                 self.entry, data={**self.entry.data, CONF_VERSION: ver, CONF_HW_ID: hw}
             )
+            if (ver >= calibmod.MIN_VERSION) != had_coef:
+                # the offset numbers exist from 4.8 on and are created at setup only: reload so they appear or go
+                self.async_reload_when_idle(
+                    lambda: ((self.entry.data.get(CONF_VERSION) or 0) >= calibmod.MIN_VERSION) != had_coef
+                )
         self.async_notify()
 
     def _check_stranded_carry(self, raw: bytes) -> None:
@@ -593,6 +600,22 @@ class ConfigStore:
             fixable=keep,
             text="calibration_not_carried_fixable" if keep else None,
             **self.lost_offsets(coef),
+        )
+
+    def calibration_old_firmware(self, snap: dict[str, Any], new_version: int | None) -> None:
+        """A flash from 4.2-4.6 to 4.7 or later: the offsets those versions keep in the configuration block are gone (the new
+        firmware keeps its calibration elsewhere and nothing writes the old values there): a repair issue names them."""
+        old = cfgmod.block_offsets(_snapshot_block(snap))
+        if old is None or new_version is None or new_version < cfgmod.BLOCK_OFFSETS_BELOW:
+            return
+        _LOGGER.warning("%s: the flash dropped the temperature/humidity offsets the old firmware kept", self.name)
+        self._issue(
+            "calibration_not_carried",
+            text="calibration_not_carried_old_firmware"
+            if new_version >= calibmod.MIN_VERSION
+            else "calibration_not_carried_old_firmware_47",
+            temperature=f"{old[0]:+.1f}",
+            humidity=f"{old[1]:+.1f}",
         )
 
     @staticmethod
@@ -1061,6 +1084,7 @@ class ConfigStore:
             return
         if not snap:
             return
+        self.calibration_old_firmware(snap, cfgmod.version_of(raw or b""))
         try:
             if cfgmod.crosses_eep_boundary(snap.get("version"), cfgmod.version_of(self.raw or b"")):
                 await self._carry_over(snap)  # the flag alone would use the new random key: never the flag-only restore
