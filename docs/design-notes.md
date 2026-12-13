@@ -68,7 +68,7 @@ The status is read after every 8th block, as pvvx's TelinkMiFlasher does (`ota.O
 - Before a proxy restart, the same proxy aborted five flashes with "status read timed out" at -49 to -84 dBm; after the restart all runs at 8 to 12 worked.
 
 ## Development
-The design background for PIN pairing and flash speed is in [docs/design-notes.md](docs/design-notes.md). Contributions are welcome.
+The design background for PIN pairing and flash speed is in [the sections above](design-notes.md). Contributions are welcome.
 
 ```
 uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -r requirements_test.txt
@@ -105,3 +105,33 @@ Some PIN sensors may still refuse the first protected write after a correct pair
   write to BLE characteristic - not connected"); it now needs the link to be open at the write, otherwise the result is `clear not sent`.
 
 - **The settings snapshot is settled after one comparison.** `take_snapshot` stores `settled: false, compared: false` in the entry with the fields. The first comparison is `_first_comparison`, called at the end of `_update_settings_issue` (post-flash check, after the 5.7/5.8 write-back in `_carry_over`) and at the end of `async_reset_defaults`: a match settles the snapshot, a difference sets `compared` and leaves `can_restore` true. A later read that finds no difference (`_clear_fixed_issues`), a successful `async_restore` or an ignored settings repair (`async_watch_issues`, from `EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED` with a `dismissed_version`) settles it too. `can_restore`, `_fields_differ` and `_crypto_lost` are false while settled, so no later change, whoever made it, brings Restore or the repairs back, and a restart needs no read. A flash over an unconfirmed one (`begin_flash(inherit=True)`) resets both flags. A snapshot without the flag (older versions) is migrated in `ConfigStore.__init__`: settled, unless a settings repair of the sensor is open and not ignored.
+
+## Timeouts and limits
+
+Moved here from the usage page.
+
+| What | Value |
+|---|---|
+| Connect, all retries and proxies | 25 s |
+| One GATT write or configuration command | 10 s |
+| Whole flash | 90 minutes |
+| Image size | at most 128 KiB (BLE OTA); larger images need the web flasher |
+| Data blocks | 16 bytes, write without response, a status read every 8 blocks |
+| Slow-link stop | below 15 blocks/s, judged after the first 3 s of data |
+| After the end marker | the sensor must drop the link; a link that stays up and silent for 10 s ends the flash as unconfirmed, a sensor that keeps answering with status 0 for about 8 s did not reboot |
+| Quiet period after a flash or a reboot | 30 s |
+| Post-flash version check | after 30 s, 8 attempts, 30 s apart |
+| Queue wait | 2 hours |
+| Settings writes | batched within 2 s |
+| Automatic clock tolerance | 60 s (5 s on sensors that do not report the last set) |
+| First read retries | after 5, 15 and 60 minutes |
+| Firmware list | cached 6 hours, refreshed every 12 hours, at most every 10 minutes; while there is none it is retried after 1, 5 and 15 minutes |
+
+## Clock drift details
+
+Implementation notes for the clock drift calibration described in [usage.md](usage.md#clock).
+
+* The new tick step is the old one multiplied by sensor time divided by real time, limited to the range of the time-adjust command (16 timer ticks per ppm, about plus/minus 2048 ppm).
+* The sensor's clock keeps running during a connection, so the host time is taken at the moment of the read, and the new time is taken at the moment of the write.
+* Whether a board has the time-adjust service is read from the sensor's service list (firmware 4.7 and later) or, on older firmware, concluded from the clock reply. While this is not known yet the *Clock drift* sensor is created as before; the first read then removes it where it does not apply.
+
