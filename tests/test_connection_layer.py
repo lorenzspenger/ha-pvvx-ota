@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 from bleak.backends.device import BLEDevice
+from bleak.exc import BleakError
 from habluetooth import wrappers
 from habluetooth.usage import HaBleakClientWithServiceCache
 from homeassistant.const import CONF_ADDRESS
@@ -44,6 +45,7 @@ class FakeScanner:
         self.adapter_idx = None
         self._clients: set = set()
         self.connecting: list[str] = []
+        self.failures: dict[str, int] = {}
         self.connector = SimpleNamespace(client=self._new_backend, can_connect=lambda: True)
         self._backends = backends
 
@@ -54,13 +56,16 @@ class FakeScanner:
         self.connecting.append(address)
 
     def _finished_connecting(self, address, connected):
-        pass
+        if connected:
+            self.failures.pop(address, None)
+        else:
+            self.failures[address] = self.failures.get(address, 0) + 1  # as habluetooth's _add_connect_failure
 
     def get_discovered_device_advertisement_data(self, address):
         return None
 
     def connection_failures(self, address):
-        return 0
+        return self.failures.get(address, 0)
 
     def connections_in_progress(self):
         return 0
@@ -84,13 +89,17 @@ class FakeManager:
         self.rssi[source] = rssi
         return scanner
 
+    def score(self, scanner, address, rssi_diff):
+        """habluetooth's BaseHaScanner._score_connection_paths: each earlier failure costs rssi_diff * 0.51."""
+        return self.rssi[scanner.source] - max(rssi_diff, 1) * scanner.connection_failures(address) * 0.51
+
     def paths(self, address, connectable=True):
         return [
             SimpleNamespace(
                 scanner=s,
                 ble_device=BLEDevice(address, "ATC_000001", {"source": s.source}),
                 advertisement=SimpleNamespace(rssi=self.rssi[s.source]),
-                score_connection_path=lambda diff, _s=s: float(self.rssi[_s.source]),
+                score_connection_path=lambda diff, _s=s, _a=address: self.score(_s, _a, diff),
             )
             for s in self.scanners.values()
         ]
@@ -125,6 +134,12 @@ class Sensor(FakeClient):
         self.pair_helps = link.mode in ("ok", "pair")  # refuse/silent: a stale bond, only a new pairing helps
 
     async def connect(self, pair=False, **kwargs):
+        if (
+            self.link.failing.get(self.source, 0) > 0
+        ):  # this proxy cannot reach the sensor (out of slots, weak link, ...)
+            self.link.failing[self.source] -= 1
+            self.link.attempts.append(self.source)
+            raise BleakError(f"connection through {self.source} failed")
         self.connected_flag = True
         self.link.connects.append(self.source)
 
@@ -139,6 +154,9 @@ class SensorLink:
     def __init__(self):
         self.mode = "ok"  # ok | pair (refuses until pair() encrypts) | refuse (ATT error 15) | silent (no reply)
         self.connects: list[str] = []
+        self.attempts: list[str] = []  # connection attempts that failed, by proxy
+        self.failing: dict[str, int] = {}  # proxy -> how many more connection attempts through it fail
+        self.manager: FakeManager | None = None
         self.disconnects = 0
         self.sensors: list[Sensor] = []
 
@@ -172,6 +190,8 @@ def world(monkeypatch):
     manager = FakeManager()
     link = SensorLink()
     manager.link = link
+    link.manager = manager
+    monkeypatch.setattr("bleak_retry_connector.BLEAK_BACKOFF_TIME", 0)  # no wait between attempts
     monkeypatch.setattr(wrappers, "get_manager", lambda: manager)
     monkeypatch.setattr(dev, "BleakClientWithServiceCache", FakeHaClient)
     monkeypatch.setattr(bt, "BleakClientWithServiceCache", FakeHaClient)
@@ -328,3 +348,45 @@ async def test_a_cancelled_probe_still_drops_the_link(hass, world, monkeypatch):
         async with dev.async_connected(hass, MAC, "ATC"):
             pytest.fail("must not get a client")
     assert world.link.disconnects == 1 and not world.link.sensors[0].connected_flag
+
+
+# -- proxy failover: a connection that fails through one proxy is retried and goes through another ------------
+
+
+async def test_a_plain_sensor_fails_over_to_the_next_proxy_when_the_best_one_cannot_connect(hass, world):
+    world.add_scanner(PROXY, -40)  # the strongest, but it cannot reach the sensor (no free slot, a link that drops)
+    world.add_scanner(OTHER, -70)
+    world.link.failing = {PROXY: 99}
+    world.expect(3)
+    async with dev.async_connected(hass, MAC, "ATC") as client:
+        assert client.is_connected and dev.connected_source(client) == OTHER
+        assert get_shared(hass).links[MAC].startswith("proxy 02")  # the recorded link is the one that really works
+    # habluetooth's score: -40 - 30 * 0.51 per failure = -55 (still best), -71 after two: only then the other proxy
+    assert world.link.attempts == [PROXY, PROXY] and world.link.connects == [OTHER]
+    assert world.link.disconnects == 1  # only the link that came up is dropped, once
+
+
+async def test_every_proxy_failing_is_one_connect_failed_error_after_the_retries(hass, world):
+    world.add_scanner(PROXY, -40)
+    world.add_scanner(OTHER, -70)
+    world.link.failing = {PROXY: 99, OTHER: 99}
+    world.expect(4)
+    with raises_key("connect_failed", address=MAC):
+        async with dev.async_connected(hass, MAC, "ATC"):
+            pytest.fail("must not get a client")
+    # the scores follow habluetooth's failure penalty: the best proxy twice, then the other, then the best again
+    assert world.link.connects == [] and world.link.attempts == [PROXY, PROXY, OTHER, PROXY]
+    assert not get_shared(hass).links  # no link recorded for a connection that never came up
+
+
+async def test_a_bonded_sensor_never_fails_over_to_a_proxy_without_its_bond(hass, world):
+    bonded_entry(hass)
+    world.add_scanner(PROXY, -80)  # holds the bond, fails once
+    world.add_scanner(OTHER, -30)  # far stronger, but another one is refused anyway: nothing may be sent through it
+    world.link.mode = "pair"
+
+    world.link.failing = {PROXY: 1}  # the bonded proxy fails once, then works
+    world.expect(2)
+    async with dev.async_connected(hass, MAC, "ATC") as client:
+        assert dev.connected_source(client) == PROXY
+    assert world.link.connects == [PROXY] and world.link.attempts == [PROXY]  # the stronger proxy was never used

@@ -11,6 +11,7 @@ from custom_components.pvvx_ota import ota
 from custom_components.pvvx_ota.firmware import Catalog, check_local_image, parse_catalog
 
 from .fake_gatt import FakeClient
+from .waits import wait_until
 
 
 def image(n=100, size_ok=True, device_byte=0x0A):
@@ -263,7 +264,7 @@ def test_path_traversal_refused():
 async def test_cancel_propagates():
     c = FakeClient(hang_write_at=3)
     t = asyncio.create_task(ota.flash(c, image()))
-    await asyncio.sleep(0.05)
+    await wait_until(lambda: len(c.writes) == 3)  # it is in the hanging write
     t.cancel()
     with pytest.raises(asyncio.CancelledError):
         await t

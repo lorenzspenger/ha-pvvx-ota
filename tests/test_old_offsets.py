@@ -1,6 +1,5 @@
 """Offsets that firmware 4.2-4.6 keeps in the configuration block are not carried over: the dialog and a repair say so."""
 
-import asyncio
 from unittest.mock import patch
 
 from homeassistant.components.update import DATA_COMPONENT
@@ -15,6 +14,7 @@ from .fake_gatt import FakeClient
 from .test_config import SAMPLE, fast_batch, issue, setup_cfg_entry  # noqa: F401
 from .test_eep_boundary import flash_and_verify
 from .test_lifecycle import HW0
+from .waits import settle, wait_until
 
 NOT_CARRIED = "calibration_not_carried"
 
@@ -141,14 +141,14 @@ async def test_the_reload_waits_for_a_pending_check_after_a_restart(hass: HomeAs
         )
         assert store.session is None and store.reload_busy
         with (
-            patch("custom_components.pvvx_ota.store.RELOAD_RECHECK", 0.01),
+            patch("custom_components.pvvx_ota.store.RELOAD_RECHECK", 0),  # look again on every loop turn
             patch.object(hass.config_entries, "async_schedule_reload") as reload,
         ):
             store.set_raw(bytes([0x55, 0x59]) + HW0[2:])
-            await asyncio.sleep(0.05)
+            await settle()
             reload.assert_not_called()  # the resumed check still has work to do
             store.clear_verify_marker()
-            await asyncio.sleep(0.05)
+            await wait_until(lambda: reload.called)
             reload.assert_called_once_with(entry.entry_id)
     finally:
         [c.stop() for c in ctx]

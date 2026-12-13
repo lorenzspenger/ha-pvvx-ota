@@ -12,6 +12,7 @@ from custom_components.pvvx_ota.const import CONF_VERIFY_PENDING, FIRST_READ_STA
 from .test_config import UPDATE, fast_batch, issue, setup_cfg_entry  # noqa: F401
 from .test_eep_boundary import OLD_KEY, REPLACED, sensor
 from .test_lifecycle import flash
+from .waits import wait_until
 
 
 def capture_timers():
@@ -43,10 +44,7 @@ async def flash_then_restart(hass, entry):
 async def run_resumed(hass, entry, resumed):
     assert len(resumed) == 1
     resumed[0][1](None)
-    for _ in range(100):
-        await asyncio.sleep(0.02)
-        if CONF_VERIFY_PENDING not in entry.data:
-            break
+    await wait_until(lambda: CONF_VERIFY_PENDING not in entry.data)
     await hass.async_block_till_done()
 
 

@@ -18,6 +18,7 @@ from custom_components.pvvx_ota.const import CONF_SNAPSHOT
 from .fake_gatt import FakeClient
 from .test_config import SAMPLE, fast_batch, setup_cfg_entry  # noqa: F401
 from .translated import raises_key
+from .waits import settle
 
 
 @pytest.fixture
@@ -215,7 +216,7 @@ async def test_change_during_an_inflight_write_goes_into_the_next_batch(setup):
     first = asyncio.create_task(store.async_request({"screen_off": 1}))
     await entered.wait()
     second = asyncio.create_task(store.async_request({"smiley": 2}))
-    await asyncio.sleep(0.2)
+    await settle()
     assert not second.done()  # waits for the batch on the wire instead of returning
     gate.set()
     await asyncio.gather(first, second)

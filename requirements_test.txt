@@ -10,3 +10,4 @@ habluetooth==7.1.3
 aiousbwatcher==1.1.2
 serialx==1.15.1
 pytest-cov==7.1.0
+pytest-timeout==2.4.0  # a hanging test fails after the limit in pyproject.toml instead of stalling CI (also pinned by pytest-homeassistant-custom-component)

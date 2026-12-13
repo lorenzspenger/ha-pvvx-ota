@@ -15,14 +15,9 @@ from custom_components.pvvx_ota.flash_session import FlashSession
 from .test_queue import BLOCK, MAC_A, MAC_B, setup_two
 from .test_verify_resume import capture_timers, run_resumed
 from .translated import raises_key
+from .waits import wait_until
 
-
-async def wait_for(cond, tries=200):
-    for _ in range(tries):
-        if cond():
-            return
-        await asyncio.sleep(0.02)
-    raise AssertionError("condition not reached")
+wait_for = wait_until  # the condition is polled between event-loop turns, no fixed delay
 
 
 def start_install(hass, entity_id):
@@ -219,3 +214,56 @@ def test_the_session_never_shows_its_key():
     assert session.carry_key == b"\x01" * 16
     session.clear_carry()
     assert session.carry_key is None
+
+
+# -- Home Assistant itself stops while a flash runs -------------------------------------------------------------
+
+
+async def test_ha_stopping_during_the_transfer_cancels_it_and_keeps_the_old_firmware(
+    hass: HomeAssistant, enable_bluetooth
+):
+    """Shutdown does not unload entries: it cancels what still runs. Before the end marker nothing is left to check."""
+    gate = asyncio.Event()
+    entries, log, ctx = await setup_two(hass, gate)
+    try:
+        entry = entries["A"]
+        install = start_install(hass, "update.sensor_a")
+        await wait_for(lambda: "A:started" in log)
+        assert entry.data[CONF_VERIFY_PENDING]["expected"] == 0x59
+
+        await hass.async_stop(force=True)
+        await asyncio.gather(install, return_exceptions=True)
+
+        assert install.cancelled() and "A" not in log  # nothing but the start went over: no data, no end marker
+        assert not get_shared(hass).lock.locked() and get_shared(hass).flashing_address is None
+        assert entry.runtime_data.session is None
+        assert CONF_VERIFY_PENDING not in entry.data  # the old firmware is still on the sensor: nothing to check
+        assert ir.async_get(hass).async_get_issue(DOMAIN, f"flash_failed_{MAC_A}") is None
+    finally:
+        gate.set()
+        [c.stop() for c in ctx]
+
+
+async def test_ha_stopping_after_the_end_marker_keeps_the_marker_for_the_next_start(
+    hass: HomeAssistant, enable_bluetooth
+):
+    """The image may be applied by now: the check marker stays (unverified) and the next setup resumes the check."""
+    entries, log, ctx = await setup_two(hass, None)
+    release, patcher = hold_after_end_marker()
+    try:
+        entry = entries["A"]
+        with patcher:
+            install = start_install(hass, "update.sensor_a")
+            await wait_for(
+                lambda: entry.runtime_data.session is not None and entry.runtime_data.session.end_marker_sent
+            )
+            await hass.async_stop(force=True)
+            await asyncio.gather(install, return_exceptions=True)
+        assert install.cancelled()
+        assert not get_shared(hass).lock.locked() and get_shared(hass).flashing_address is None
+        marker = entry.data[CONF_VERIFY_PENDING]
+        assert marker["expected"] == 0x59 and marker["unverified"] is True
+        assert ir.async_get(hass).async_get_issue(DOMAIN, f"flash_failed_{MAC_A}") is None  # not a failure: undecided
+    finally:
+        release.set()
+        [c.stop() for c in ctx]

@@ -141,7 +141,7 @@ async def test_concurrent_history_calls_share_one_fetch(monkeypatch):
 
     class SlowResp(FakeResp):
         async def text(self):
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0)  # the second caller joins while this fetch is in flight
             return self._t
 
     s = Slow()

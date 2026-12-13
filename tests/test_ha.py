@@ -26,6 +26,7 @@ from custom_components.pvvx_ota.firmware import FirmwareSource, parse_catalog
 from .fake_gatt import FakeClient
 from .test_ota import CATALOG, image
 from .translated import raises_key
+from .waits import settle
 
 MAC = "A4:C1:38:00:00:01"
 
@@ -369,7 +370,7 @@ async def test_a_second_flash_waits_for_the_lock_instead_of_being_refused(hass: 
         task = hass.async_create_task(
             hass.services.async_call("update", "install", {"entity_id": ENTITY}, blocking=True)
         )
-        await asyncio.sleep(0.05)
+        await settle()
         assert not task.done()  # waiting, not refused
         assert hass.states.get(ENTITY).attributes["in_progress"] is True
         assert hass.states.get(ENTITY).attributes["queued_position"] == 1

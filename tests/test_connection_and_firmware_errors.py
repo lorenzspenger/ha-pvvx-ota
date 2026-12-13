@@ -237,7 +237,7 @@ async def test_concurrent_first_calls_share_one_fetch():
 
     class Slow(Resp):
         async def json(self, content_type=None):
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0)  # the second caller joins while this fetch is in flight
             return self._body
 
     session = Session(Slow(CATALOG))
