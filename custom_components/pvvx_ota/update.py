@@ -1001,12 +1001,13 @@ class PvvxUpdateEntity(UpdateEntity):
         """The sensor is rebooting (after a flash, a reboot or a setting): wait out what is left of the quiet period."""
         if self._store_cfg.quiet_left() <= 0:
             return
+        was = self._attr_in_progress  # a flash that already owns the lock stays in progress afterwards
         self._attr_in_progress = True  # shown like a queued flash
         self.async_write_ha_state()
         try:
             await self._store_cfg.wait_quiet()
         finally:
-            self._attr_in_progress = False
+            self._attr_in_progress = was
             self.async_write_ha_state()
 
     async def _async_flash(
@@ -1030,6 +1031,13 @@ class PvvxUpdateEntity(UpdateEntity):
             raise
         finally:
             self._flash_task = None
+            if (
+                self._attr_in_progress or self._attr_update_percentage is not None
+            ):  # a refusal inside the slot, or Home Assistant stopping after the queue
+                self._attr_in_progress = False
+                self._attr_update_percentage = None
+                if self.hass is not None and self.entity_id:
+                    self.async_write_ha_state()
 
     async def _async_flash_run(
         self,
@@ -1044,6 +1052,11 @@ class PvvxUpdateEntity(UpdateEntity):
         self._refuse_while_checking()
         await self._wait_quiet()  # before the slot: the shared lock is not held while one sensor reboots
         async with self._firmware_slot(shared):
+            # the flash owns the lock: in progress without a percentage until the transfer starts at 0 % (connect, downloads,
+            # reading the old settings); _async_flash resets it on every exit
+            self._attr_in_progress = True
+            self._attr_update_percentage = None
+            self.async_write_ha_state()
             self._refuse_while_checking()
             await self._wait_quiet()  # only what was added while this flash waited in the queue
             record: dict[str, Any] = {"started": dt_util.utcnow().isoformat(), "result": "failed before the transfer"}
