@@ -1,0 +1,52 @@
+name: Release check
+
+# The gate before a release: a pushed version tag (or a published release) runs the same lint, tests and validation as the
+# normal workflows, and checks that the tag names the version in manifest.json. The checks are the existing workflows,
+# called as reusable workflows (they also keep running on their own triggers). A failure here means: do not publish the
+# release (delete the tag or release, fix, tag again). docs/release-checklist.md has the whole routine.
+
+on:
+  push:
+    tags: ["v*"]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Tag matches manifest version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with custom_components/pvvx_ota/manifest.json
+        env:
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json, os, re, sys
+
+          tag = os.environ["TAG"]
+          manifest = json.load(open("custom_components/pvvx_ota/manifest.json"))["version"]
+          # the repository's tag style: manifest 0.27.0b5 <-> v0.27.0-beta.5, manifest 0.27.0 <-> v0.27.0
+          match = re.fullmatch(r"(\d+\.\d+\.\d+)(?:b(\d+))?", manifest)
+          if not match:
+              sys.exit(f"::error::manifest version {manifest!r} is neither X.Y.Z nor X.Y.ZbN")
+          expected = f"v{match[1]}-beta.{match[2]}" if match[2] else f"v{match[1]}"
+          if tag != expected:
+              sys.exit(f"::error title=Tag does not match the manifest::tag {tag} but manifest version {manifest} needs tag {expected}")
+          print(f"ok: tag {tag} = manifest version {manifest}")
+          PY
+
+  lint:
+    name: Lint
+    uses: ./.github/workflows/lint.yml
+
+  tests:
+    name: Tests
+    uses: ./.github/workflows/tests.yml
+
+  validate:
+    name: Validate
+    uses: ./.github/workflows/validate.yml
