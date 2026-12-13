@@ -4,11 +4,11 @@ Words used in the documentation and in the integration's messages. Back to the [
 
 **Bond.** The pairing key that a PIN-protected sensor and an ESPHome proxy exchange when the proxy enters the PIN. The proxy stores it in its flash and encrypts every later connection with it, so a PIN sensor can only be reached through the proxy that holds its bond. Details: [pin-sensors.md](pin-sensors.md).
 
-**Carry-over.** What the integration writes back after a flash across firmware 5.7/5.8, because that flash erases the sensor's stored data: the encryption key, the temperature and humidity calibration, the clock tick step and the saved settings. See *After a flash* in [usage.md](usage.md#after-a-flash).
+**Carry-over.** What the integration writes back after a flash across firmware 5.7/5.8, because that flash erases the sensor's stored data: the encryption key, the temperature and humidity calibration, the clock tick step, the comfort parameters and the saved settings. See *After a flash* in [usage.md](usage.md#after-a-flash).
 
 **End marker.** The last command of a flash, sent after all data blocks. Before it the sensor still runs its old firmware, so a flash that is stopped earlier (for example by a slow link or by unloading the entry) changes nothing. After it the sensor checks the image and, if it is good, restarts with the new firmware, so the integration no longer cuts the transfer and the version check decides the result. See [troubleshooting.md](troubleshooting.md).
 
-**The 5.7/5.8 boundary.** A flash from firmware 5.7 or older to 5.8 or newer, or the other way round, erases everything the sensor stored: encryption key, calibration, settings, PIN. The sensor then starts with defaults and a new random key. The integration carries over what it can (see *carry-over*); the comfort, trigger and reed-switch settings and the device name return to the new firmware's defaults.
+**The 5.7/5.8 boundary.** A flash from firmware 5.7 or older to 5.8 or newer, or the other way round, erases everything the sensor stored: encryption key, calibration, settings, PIN. The sensor then starts with defaults and a new random key. The integration carries over what it can (see *carry-over*); the trigger and reed-switch settings and the device name return to the new firmware's defaults.
 
 **Proxy.** An ESPHome Bluetooth proxy: a small ESP32 device that relays Bluetooth connections to Home Assistant. A flash needs a proxy with active connections that hears the sensor well (better than about -75 dBm), or a local adapter that can connect.
 

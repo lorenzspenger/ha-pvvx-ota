@@ -37,6 +37,7 @@ from .const import (
     CATALOG_RETRY,
     CONF_BETA,
     CONF_CARRY_CALIB,
+    CONF_CARRY_COMFORT,
     CONF_HW_ID,
     CONF_MIN_BATTERY_V,
     CONF_PIN_BONDED,
@@ -434,8 +435,8 @@ class PvvxUpdateEntity(UpdateEntity):
         calibration = "" if (self._version or 0) < calibmod.MIN_VERSION else "the temperature/humidity calibration, "
         note = (
             "**This update crosses firmware 5.8, which erases what the sensor stored.** After the flash the integration "
-            f"writes back the BTHome encryption key, {calibration}the clock tick step and the "
-            "configuration settings, and sets the clock. The comfort, trigger and reed-switch settings and the device name "
+            f"writes back the BTHome encryption key, {calibration}the clock tick step, the comfort parameters and the "
+            "configuration settings, and sets the clock. The trigger and reed-switch settings and the device name "
             "return to their defaults."
         )
         if self._entry.data.get(CONF_PIN_BONDED):
@@ -1278,6 +1279,8 @@ class PvvxUpdateEntity(UpdateEntity):
             self._store_cfg.end_session()
             if self._entry.data.get(CONF_CARRY_CALIB) is not None:
                 self._store_cfg.calibration_not_carried()  # the window is over, the coefficients were never written
+            if self._entry.data.get(CONF_CARRY_COMFORT) is not None:
+                self._store_cfg.comfort_not_carried()  # the window is over, the parameters were never written
             self._store_cfg.drop_persisted_calib()  # and the tick step with them
             return
         delay = max(POST_FLASH_DELAY - max(age, 0.0), FIRST_READ_STAGGER)

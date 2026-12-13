@@ -27,6 +27,7 @@ from homeassistant.util import dt as dt_util
 
 from . import calib as calibmod
 from . import clock as clockmod
+from . import comfort as comfortmod
 from . import config as cfgmod
 from . import drift as driftmod
 from . import services as servicesmod
@@ -36,6 +37,7 @@ from .const import (
     CONF_BONDED_SCANNER,
     CONF_CALIB_KNOWN,
     CONF_CARRY_CALIB,
+    CONF_CARRY_COMFORT,
     CONF_CARRY_STEP,
     CONF_CLOCK_LAST_SET,
     CONF_HW_ID,
@@ -132,6 +134,9 @@ class _CarryWork:
     step_done: bool = (
         False  # the sensor answered the write (right or wrong): not part of ``finished``, no retry of its own
     )
+    comfort: bytes | None = None  # the carried comfort parameters (8 bytes of command 0x20)
+    comfort_done: bool = False
+    comfort_lost: bool = False  # the sensor does not take them (no such command, or it reports other values): no retry
 
     def __post_init__(self) -> None:
         self.settings_done = not self.changes and self.block is None
@@ -141,6 +146,7 @@ class _CarryWork:
         return (
             (self.key is None or self.key_done)
             and (self.calib is None or self.calib_done or self.calib_lost)
+            and (self.comfort is None or self.comfort_done or self.comfort_lost)
             and self.settings_done
         )
 
@@ -470,11 +476,14 @@ class ConfigStore:
         (the sensor now shows the post-flash block) and the key and coefficients its session carries move to the new one."""
         old = self.session if inherit else None
         carried = (
-            None if old is None else (old.carry_key, old.carry_calib, old.carry_active, old.carry_step)
+            None
+            if old is None
+            else (old.carry_key, old.carry_calib, old.carry_active, old.carry_step, old.carry_comfort)
         )  # read before end_session clears them
         prior_snapshot = self.snapshot  # what a flash that fails before the end marker puts back
         persisted = calibmod.load(self.entry.data.get(CONF_CARRY_CALIB)) if inherit else None
         persisted_step = self._persisted_step() if inherit else None
+        persisted_comfort = self._persisted_comfort() if inherit else None
         self.end_session(keep_persisted_calib=inherit)
         if inherit and self.snapshot:
             self._set_snapshot_flags(
@@ -484,19 +493,25 @@ class ConfigStore:
             self.take_snapshot()
         session = self.session = FlashSession(self)
         session.prior_snapshot = prior_snapshot
-        key, calib, active, step = carried if carried is not None else (None, None, False, None)
+        key, calib, active, step, comfort = carried if carried is not None else (None, None, False, None, None)
         if inherit and calib is None:
             calib = persisted  # after a restart the coefficients are in the entry data only
         if inherit and step is None:
             step = persisted_step
+        if inherit and comfort is None:
+            comfort = persisted_comfort
         if step is not None:
             session.set_carry_step(step)
+        if comfort is not None:
+            session.set_carry_comfort(comfort)
         if key is not None:
             session.set_carry_key(key)
         if calib is not None:
             session.set_carry_calib(calib)
         session.carry_active = active
-        session.inherited = inherit and (key is not None or calib is not None or step is not None or active)
+        session.inherited = inherit and (
+            key is not None or calib is not None or step is not None or comfort is not None or active
+        )
         session.transfer_task = asyncio.current_task()
         session.transferring = True
         return session
@@ -572,14 +587,38 @@ class ConfigStore:
             self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_CARRY_CALIB: data})
 
     def drop_persisted_calib(self) -> None:
-        """Drop what the entry data keeps for the boundary: the coefficients and the tick step."""
-        if self.entry_alive and (CONF_CARRY_CALIB in self.entry.data or CONF_CARRY_STEP in self.entry.data):
-            data = {k: v for k, v in self.entry.data.items() if k not in (CONF_CARRY_CALIB, CONF_CARRY_STEP)}
+        """Drop what the entry data keeps for the boundary: the coefficients, the tick step and the comfort parameters."""
+        kept = (CONF_CARRY_CALIB, CONF_CARRY_STEP, CONF_CARRY_COMFORT)
+        if self.entry_alive and any(k in self.entry.data for k in kept):
+            data = {k: v for k, v in self.entry.data.items() if k not in kept}
             self.hass.config_entries.async_update_entry(self.entry, data=data)
 
     def persist_carry_step(self, step: int) -> None:
         if self.entry_alive and self.entry.data.get(CONF_CARRY_STEP) != step:
             self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_CARRY_STEP: step})
+
+    def persist_carry_comfort(self, params: bytes) -> None:
+        if self.entry_alive and self.entry.data.get(CONF_CARRY_COMFORT) != params.hex():
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, CONF_CARRY_COMFORT: params.hex()}
+            )
+
+    def _persisted_comfort(self) -> bytes | None:
+        value = self.entry.data.get(CONF_CARRY_COMFORT)
+        try:
+            params = bytes.fromhex(value) if isinstance(value, str) else None
+        except ValueError:
+            return None
+        return params if params is not None and len(params) == comfortmod.LEN else None
+
+    def comfort_not_carried(self, params: bytes | None = None) -> None:
+        """The comfort parameters kept for the boundary were not written back (the sensor refused them, or the window is over):
+        a repair issue names the lost limits; the parameters themselves are not offered again (set them with TelinkMiFlasher)."""
+        params = params or self._persisted_comfort()
+        _LOGGER.warning("%s: the comfort parameters could not be carried over the flash", self.name)
+        if params is not None:
+            t_lo, t_hi, h_lo, h_hi = comfortmod.limits(params)
+            self._issue("comfort_not_carried", temp_low=t_lo, temp_high=t_hi, humi_low=h_lo, humi_high=h_hi)
 
     def _persisted_step(self) -> int | None:
         step = self.entry.data.get(CONF_CARRY_STEP)
@@ -688,6 +727,7 @@ class ConfigStore:
             )
         await self._carry_calib_read(client, raw, session)
         await self._carry_step_read(client, session)
+        await self._carry_comfort_read(client, raw, session)
         if not cfgmod.is_verified(raw) or cfgmod.get(raw, "adv_crypto") != 1:
             return
         session.carry_active = True
@@ -740,6 +780,29 @@ class ConfigStore:
             _LOGGER.debug(
                 "%s: the clock tick step is nominal or out of range (%s), nothing to carry over", self.name, step
             )
+
+    async def _carry_comfort_read(self, client: Any, raw: bytes, session: FlashSession) -> None:
+        """Before a flash across the EEPROM rewrite: keep the comfort parameters (command 0x20) if they are not the defaults (the
+        rewrite resets them). Not on a board without a screen or a version below ``comfortmod.MIN_VERSION``. Non-fatal: a failed
+        read, or an answer without parameters, just means nothing is carried."""
+        if (
+            not cfgmod.is_verified(raw)
+            or (cfgmod.version_of(raw) or 0) < comfortmod.MIN_VERSION
+            or servicesmod.has_screen(self.entry) is False
+        ):
+            return
+        try:
+            params = comfortmod.parse(
+                await send_command(client, comfortmod.build_read(), comfortmod.CMD_COMFORT, timeout=CLOCK_TIMEOUT)
+            )
+        except (OtaError, comfortmod.ComfortError) as err:
+            _LOGGER.debug("%s: the comfort parameters could not be read before the flash: %s", self.name, err)
+            return
+        if params != comfortmod.DEFAULT:
+            session.set_carry_comfort(params)
+            _LOGGER.debug("%s: the comfort parameters are carried over the flash", self.name)
+        else:
+            _LOGGER.debug("%s: the comfort parameters are the defaults, nothing to carry over", self.name)
 
     async def _read_calib(self, client: Any, raw: bytes) -> None:
         """Read the sensor coefficients in the connection we have anyway (non-fatal: older firmware lacks them)."""
@@ -1134,6 +1197,9 @@ class ConfigStore:
         step = session.take_carry_step() if session is not None else None
         if step is None:
             step = self._persisted_step()
+        comfort = session.take_carry_comfort() if session is not None else None
+        if comfort is None:
+            comfort = self._persisted_comfort()
         crypto = bool(snap.get("crypto")) and cfgmod.get(self.raw or b"", "adv_crypto") == 0
         work = _CarryWork(
             key=session.carry_key if crypto and session is not None else None,  # kept until the write-back is confirmed
@@ -1142,6 +1208,7 @@ class ConfigStore:
             changes={k: v for k, v in self._restorable(snap).items() if self.value(k) != v},
             step=step,
             block=_snapshot_block(snap),
+            comfort=comfort,
         )
         await self._carry_retried(work)
         if crypto:
@@ -1167,6 +1234,11 @@ class ConfigStore:
                 self.clear_calibration_issue()
             else:
                 self.calibration_not_carried(calib, writable=not work.calib_lost)
+        if comfort is not None:
+            if work.comfort_done:
+                self._clear_issue("comfort_not_carried")
+            else:
+                self.comfort_not_carried(comfort)
         if not work.settings_done:
             _LOGGER.warning("%s: settings could not be carried over the flash", self.name)
         if self._matches_snapshot(self.raw):
@@ -1196,6 +1268,8 @@ class ConfigStore:
                     await self._carry_calib_step(client, work.calib, work)
                 if not work.settings_done:
                     raw = await self._carry_settings_step(client, raw, work)
+                if work.comfort is not None and not (work.comfort_done or work.comfort_lost):
+                    await self._carry_comfort_step(client, work)
                 if work.step is not None and not work.step_done:
                     await self._carry_step_step(client, work)  # before the clock is set
                 await self._read_services(client, raw)  # the firmware version changed: the bitmap is read again
@@ -1280,6 +1354,31 @@ class ConfigStore:
                 work.step,
                 stored,
             )
+
+    async def _carry_comfort_step(self, client: Any, work: _CarryWork) -> None:
+        """Write the carried comfort parameters (command 0x20, exactly 8 bytes) and compare the sensor's reply, which is what it
+        holds now. A connection that fails is tried again with the rest; a sensor that answers without parameters or reports
+        other values is not asked again."""
+        assert work.comfort is not None
+        try:
+            stored = comfortmod.parse(
+                await send_command(
+                    client, comfortmod.build_write(work.comfort), comfortmod.CMD_COMFORT, timeout=CLOCK_TIMEOUT
+                )
+            )
+        except OtaError as err:
+            _LOGGER.warning("%s: the comfort parameters could not be written back after the flash: %s", self.name, err)
+            return
+        except comfortmod.ComfortError as err:
+            _LOGGER.warning("%s: the comfort parameters are not carried over: %s", self.name, err)
+            work.comfort_lost = True
+            return
+        if stored == work.comfort:
+            work.comfort_done = True
+            _LOGGER.info("%s: the comfort parameters were carried over the flash", self.name)
+        else:
+            _LOGGER.warning("%s: the sensor did not keep the comfort parameters after the flash", self.name)
+            work.comfort_lost = True
 
     async def _carry_settings_step(self, client: Any, raw: bytes, work: _CarryWork) -> bytes:
         """Write the settings from before the flash back: every byte of the old block whose meaning both firmware versions share

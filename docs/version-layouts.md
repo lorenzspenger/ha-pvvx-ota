@@ -83,6 +83,10 @@ Display boards per version: hw ids come from the sensor, so a board only appears
 
 ---
 
+# Comfort parameters (command 0x20)
+
+Read `20`, write `20` + 8 bytes (`s16 t_low, s16 t_high, u16 h_low, u16 h_high`, 0.01 degC and 0.01 %), reply `20` + the 8 bytes now in RAM; the same in every version from 4.2 to 5.9, default 21.00-26.00 degC and 30.00-60.00 %. A board without a screen answers `20 ff`. Details and sources: [carry-remaining-research.md](carry-remaining-research.md). The integration carries them across 5.7/5.8 from `comfort.MIN_VERSION` (4.2) on.
+
 # Clock tick step (command 0x24, time adjust)
 
 Research 2026-11-28, read-only, sources `v4.8` (`#define VERSION 0x48`), `v5.5`, `v5.7`, 5.8 = `9afe074` and 5.9 = `9b65a24`. Line numbers are at 5.9 (`9b65a24`) unless a version is named.

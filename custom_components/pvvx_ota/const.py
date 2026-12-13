@@ -31,6 +31,7 @@ CONF_CARRY_CALIB = (
 CONF_CARRY_STEP = (
     "carry_step"  # entry data while a flash across the 5.7/5.8 boundary carries the clock tick step (not secret)
 )
+CONF_CARRY_COMFORT = "carry_comfort"  # entry data while a flash across the 5.7/5.8 boundary carries the comfort parameters: 8 bytes as hex (not secret)
 CONF_LOST_CALIB = "lost_calib"  # entry data while the repair issue "calibration not carried" is open: the coefficients to write back (not secret)
 VERIFY_PENDING_MAX_AGE = (
     2 * 3600
