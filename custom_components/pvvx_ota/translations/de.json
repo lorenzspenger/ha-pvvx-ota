@@ -207,7 +207,7 @@
       "message": "Das Flashen von {name} endete ohne klares Ergebnis: Die Firmware wurde möglicherweise übernommen, möglicherweise nicht. Die Version wird in Kürze erneut gelesen; die Meldung „Flash wurde möglicherweise nicht übernommen“ zeigt das Ergebnis."
     },
     "flash_failed_download": {
-      "message": "Flashen von {name} fehlgeschlagen: Die Firmware-Liste oder das Firmware-Image konnte nicht geladen werden oder hat die Prüfungen nicht bestanden. Es wurde nichts an den Sensor gesendet; siehe Protokoll und versuche es später erneut."
+      "message": "Flashen von {name} fehlgeschlagen: Die Firmware-Liste oder das Firmware-Image konnte nicht geladen werden oder hat die Prüfungen nicht bestanden (zum Beispiel gehört das Image nicht zu diesem Sensor). Es wurde nichts an den Sensor gesendet; siehe Protokoll und versuche es später erneut."
     },
     "flash_failed_unloaded": {
       "message": "Das Flashen von {name} wurde abgebrochen: Die Integration wurde vor der Ende-Markierung entladen. Der Sensor behält seine alte Firmware; versuche es erneut."

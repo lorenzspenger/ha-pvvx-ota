@@ -65,6 +65,9 @@ DEVICE_BYTE: dict[str, int] = {
     "LYWSD02MMC": 0x31,
     "ZG204ZV": 0x33,
     "TS0201W": 0x34,
+    "ZB2TH01SHTC3": 0x3A,
+    "TH03ZBPS": 0x3B,
+    "MC7CH": 0x3E,
 }
 
 # Hardware ids 0..14 (src/app.h enum): first release that knows the id; ids from 16 on belong to boards whose first image is

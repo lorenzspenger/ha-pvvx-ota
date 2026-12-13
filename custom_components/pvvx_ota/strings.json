@@ -207,7 +207,7 @@
       "message": "Flashing {name} did not end with a clear result: the firmware may or may not have been applied. The version is read again shortly; the \"flash may not have been applied\" issue shows the outcome."
     },
     "flash_failed_download": {
-      "message": "Flashing {name} failed: the firmware list or the firmware image could not be fetched, or it did not pass the checks. Nothing was sent to the sensor; see the log and try again later."
+      "message": "Flashing {name} failed: the firmware list or the firmware image could not be fetched, or it did not pass the checks (for example the image is not for this sensor's board). Nothing was sent to the sensor; see the log and try again later."
     },
     "flash_failed_unloaded": {
       "message": "Flashing {name} was stopped: the integration was unloaded before the end marker. The sensor keeps its old firmware; try again."

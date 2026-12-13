@@ -1,7 +1,6 @@
 """The board byte in the image header (0x14) is checked for every image that is flashed, not only pinned ones."""
 
 import logging
-from unittest.mock import patch
 
 import pytest
 
@@ -77,5 +76,4 @@ async def test_catalog_download_checks_the_header_for_latest_and_beta_images():
             await FirmwareSource(_Session(bad)).async_download(path, "ATC", 0x59)
     # without a board nothing is compared (callers that only fetch)
     assert await FirmwareSource(_Session(bad)).async_download("bin/ATC_v59.bin") == bad
-    with patch.dict(fv.DEVICE_BYTE, clear=False):
-        assert await FirmwareSource(_Session(bad)).async_download("bin/ATC_v46.bin", "ATC", 0x46) == bad
+    assert await FirmwareSource(_Session(bad)).async_download("bin/ATC_v46.bin", "ATC", 0x46) == bad

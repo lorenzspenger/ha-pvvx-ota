@@ -401,3 +401,43 @@ async def test_a_downgrade_inside_one_side_of_the_boundary_does_not_touch_the_ke
         assert carried(entry.runtime_data) is None and client.key_reads == 0
     finally:
         [c.stop() for c in ctx]
+
+
+# -- the catalog's unverified release asked for by name: the header board byte is checked too ---------
+
+_REAL_DOWNLOAD = FirmwareSource.async_download
+
+
+async def test_a_named_unverified_release_is_checked_against_the_board_and_a_mismatch_raises_the_issue(
+    hass: HomeAssistant, enable_bluetooth
+):
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers import issue_registry as ir
+
+    from .test_beta import cat, setup_beta_entry
+    from .test_lifecycle import ISSUE
+
+    entry, _downloads, ctx = await setup_beta_entry(hass, cat(version=0x60, custom=["bin/ATC_v60.bin"]))
+    ctx[1].stop()  # the real download, with the bytes patched in below
+    calls = []
+
+    async def spy(self, path, board=None, version=None):
+        calls.append((path, board, version))
+        return await _REAL_DOWNLOAD(self, path, board, version)
+
+    try:
+        with (
+            patch.object(FirmwareSource, "async_download", spy),
+            patch.object(
+                FirmwareSource, "_fetch", AsyncMock(return_value=image(500, device_byte=0x02))
+            ),  # a CGG1 header
+            pytest.raises(HomeAssistantError),
+        ):
+            await hass.services.async_call(
+                DOMAIN, "flash_latest", {"entity_id": "update.atc_000001", "version": "6.0"}, blocking=True
+            )
+        assert calls == [("bin/ATC_v60.bin", "ATC", 0x60)]
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)
+        assert issue is not None and issue.translation_key == "flash_failed_download"
+    finally:
+        [c.stop() for c in ctx[:1] + ctx[2:]]

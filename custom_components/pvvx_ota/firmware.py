@@ -151,7 +151,6 @@ class Pin:
     path: str
     sha256: str
     size: int
-    device_byte: int | None  # the board byte of the image header (0x14), None where the table has none for the board
 
     @property
     def url(self) -> str:
@@ -175,7 +174,7 @@ def pin_for(version: int, board: str) -> Pin | None:
     commit = entry[2] if len(entry) > 2 else pinned.RELEASE_COMMITS[version]
     name = f"{board}_v{version:02x}.bin"
     path = name if version <= pinned.FLAT_UNTIL else f"bin/{name}"
-    return Pin(version, board, commit, path, entry[0], entry[1], pinned.DEVICE_BYTE.get(board))
+    return Pin(version, board, commit, path, entry[0], entry[1])
 
 
 def verify_pinned(fw: bytes, pin: Pin) -> None:
