@@ -513,19 +513,10 @@ class ConfigStore:
         elif self.snapshot != prior:
             self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_SNAPSHOT: prior})
 
-    def _undo_reset_snapshot(self, prior: dict[str, Any] | None) -> None:
-        """A reset failed after its snapshot was taken: the sensor still has those settings, so there is nothing to compare."""
-        if not self.entry_alive:
-            return
-        if prior is None:
-            self._settle()
-        elif self.snapshot != prior:
-            self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_SNAPSHOT: prior})
-
-    def after_flash_crashed(self) -> None:
-        """The after-flash work raised something unexpected: if a key was carried over the EEPROM boundary it is not known to be
-        written, so the user is told the key was replaced."""
-        if self.entry_alive and self.carry_active:
+    def after_flash_crashed(self, carried: bool) -> None:
+        """The after-flash work raised something unexpected: if a key was carried over the EEPROM boundary (``carried``, read
+        before the work, which drops the carry itself) it is not known to be written, so the user is told the key was replaced."""
+        if self.entry_alive and carried:
             self._issue("encryption_key_replaced")
 
     def settle_failed_flash(self) -> None:
@@ -1009,17 +1000,21 @@ class ConfigStore:
             await self._await_flush()
 
     async def _await_flush(self) -> None:
-        """Wait for the batch task. The entry cancels its background tasks on unload: for a caller that is the batch being
-        dropped (as when it wakes after ``async_close``), not an error."""
+        """Wait for the batch task. The entry cancels its background tasks on unload: a caller whose batch was cancelled that
+        way (not the caller itself) gets the same error as one whose batch woke after ``async_close``: nothing was written."""
         flush = self._flush
         assert flush is not None
         try:
             await asyncio.shield(flush)
         except asyncio.CancelledError:
-            if flush.cancelled() and self._closed:
+            task = asyncio.current_task()
+            if flush.cancelled() and self._closed and (task is None or not task.cancelling()):
                 _LOGGER.debug("%s: entry unloaded, the waiting batch was dropped", self.name)
-                return
+                raise self._unloaded_error() from None
             raise
+
+    def _unloaded_error(self) -> HomeAssistantError:
+        return HomeAssistantError(f"{self.name}: the integration was unloaded, the setting was not written")
 
     def _flush_done(self, task: asyncio.Task[None]) -> None:
         """Retrieve the flush task's exception: when every caller waiting for it was cancelled (a service call that timed
@@ -1033,7 +1028,7 @@ class ConfigStore:
         changes, self._pending = self._pending, {}
         if self._closed or not self.entry_alive:
             _LOGGER.debug("%s: entry unloaded or removed, %d pending change(s) dropped", self.name, len(changes))
-            return
+            raise self._unloaded_error()
         self._writing = True
         try:
             await self._write(changes)
@@ -1644,7 +1639,6 @@ class ConfigStore:
             raw = await read_cfg_raw(client)
             cfgmod.require_verified(raw)
             self.set_raw(raw)
-            prior = self.snapshot
             took_snapshot = self.settled
             if (
                 took_snapshot
@@ -1654,7 +1648,9 @@ class ConfigStore:
                 echoed = await send_command(client, b"\x56", 0x55)
             except BaseException:
                 if took_snapshot:
-                    self._undo_reset_snapshot(prior)  # the reset did not go through: no unsettled snapshot left behind
+                    # not known whether the reset was applied (the echo may be lost): the snapshot stays for Restore and counts
+                    # as compared, so the next read settles it when nothing differs
+                    self._set_snapshot_flags(compared=True)
                 raise
         self.set_raw(echoed)
         snap = self.snapshot

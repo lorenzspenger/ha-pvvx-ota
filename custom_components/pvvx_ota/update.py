@@ -646,14 +646,24 @@ class PvvxUpdateEntity(UpdateEntity):
 
     async def _async_after_settled(self, session: FlashSession | None) -> None:
         try:
-            await self._store_cfg.async_after_flash()  # uses the key the session still carries, if any
+            await self._async_after_flash_guarded()  # uses the key the session still carries, if any
         except HomeAssistantError as err:
             _LOGGER.warning("%s: the work after the flash failed: %s", self._name, err)
-        except Exception:  # noqa: BLE001 - last resort: an unexpected error must not drop a carried key silently
-            _LOGGER.exception("%s: unexpected error in the work after the flash", self._name)
-            self._store_cfg.after_flash_crashed()
         finally:
             self._store_cfg.end_session(session)
+
+    async def _async_after_flash_guarded(self) -> None:
+        """The after-flash work with a last resort: an unexpected error is logged and, when a key was carried (read before the
+        work, which drops the carry itself), raises the encryption_key_replaced issue instead of losing the key silently.
+        Errors of type HomeAssistantError pass through to the callers' own handling."""
+        carried = self._store_cfg.carry_active
+        try:
+            await self._store_cfg.async_after_flash()
+        except HomeAssistantError:
+            raise
+        except Exception:  # noqa: BLE001 - last resort
+            _LOGGER.exception("%s: unexpected error in the work after the flash", self._name)
+            self._store_cfg.after_flash_crashed(carried)
 
     def _capture_unconfirmed(self) -> _PriorUnconfirmed | None:
         """What a new flash takes over from an unconfirmed one (read before ``_drop_unconfirmed``)."""
@@ -1120,28 +1130,32 @@ class PvvxUpdateEntity(UpdateEntity):
                     session.write_marker()
                 raise
             finally:
-                shared.set_flashing(
-                    self.hass, None
-                )  # first: a raising restore below must not leave every write blocked
-                if session is not None:
-                    session.transferring = False
-                before_end_marker = session is None or not session.end_marker_sent
-                if not keep_carry and prior is not None and before_end_marker:
-                    # the flash took an unconfirmed one over and failed early: that one is unconfirmed again, with the key and
-                    # coefficients it held (a flash applied meanwhile is still only settled by a read)
-                    self._restore_unconfirmed(prior, session)
-                elif session is not None and not keep_carry:
-                    session.clear_marker()  # the old firmware is still on the sensor: nothing to check
-                    self._store_cfg.end_session(session)
-                    if before_end_marker and not session.inherited:
-                        self._store_cfg.forget_pending_key()  # failed before the end marker: no key crosses anything
-                if session is not None and not keep_carry and before_end_marker:
-                    self._store_cfg.rollback_snapshot(session)  # nothing changed on the sensor: no comparison is due
-                self._store_cfg.last_flash = record
-                self._attr_in_progress = False
-                self._attr_update_percentage = None
-                self._verifying = check_follows  # no gap between the transfer and the check
-                self.async_write_ha_state()
+                try:
+                    if session is not None:
+                        session.transferring = False
+                    before_end_marker = session is None or not session.end_marker_sent
+                    if not keep_carry and prior is not None and before_end_marker:
+                        # the flash took an unconfirmed one over and failed early: that one is unconfirmed again, with the key and
+                        # coefficients it held (a flash applied meanwhile is still only settled by a read)
+                        self._restore_unconfirmed(prior, session)
+                    elif session is not None and not keep_carry:
+                        session.clear_marker()  # the old firmware is still on the sensor: nothing to check
+                        self._store_cfg.end_session(session)
+                        if before_end_marker and not session.inherited:
+                            self._store_cfg.forget_pending_key()  # failed before the end marker: no key crosses anything
+                    if session is not None and not keep_carry and before_end_marker:
+                        self._store_cfg.rollback_snapshot(
+                            session
+                        )  # nothing changed on the sensor: no comparison is due
+                    self._store_cfg.last_flash = record
+                    self._attr_in_progress = False
+                    self._attr_update_percentage = None
+                    self._verifying = check_follows  # no gap between the transfer and the check
+                    self.async_write_ha_state()
+                finally:
+                    shared.set_flashing(
+                        self.hass, None
+                    )  # always: it notifies listeners, and a stuck flag blocks every write
         self._store_cfg.flash_succeeded()
         assert session is not None
         session.start_quiet(POST_FLASH_QUIET)
@@ -1211,7 +1225,7 @@ class PvvxUpdateEntity(UpdateEntity):
                 self._unconfirmed = None
                 if unverified and expected is not None and self._version == expected:
                     self._store_cfg.flash_succeeded()
-                await self._store_cfg.async_after_flash()  # encryption flag back on, differing settings flagged
+                await self._async_after_flash_guarded()  # encryption flag back on, differing settings flagged
                 return True
             except HomeAssistantError as err:
                 if isinstance(err.__cause__, PairingRequiredError) and not isinstance(err.__cause__, SilentLinkError):
