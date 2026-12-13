@@ -14,6 +14,7 @@
 - **New docs:** *Getting started* and a glossary.
 - **Flashes across firmware 5.8 also keep the comfort limits** (the smiley's temperature and humidity range); if they cannot be written back, a repair issue lists them.
 - **Shutting down Home Assistant during a flash** no longer delays the shutdown: a transfer is stopped before the end and the sensor keeps its old firmware; a flash that was already sent is checked after the next start.
+- **An install shows as in progress right away** (while it connects, downloads and reads the current settings), not only once the transfer begins.
 
 ## 0.27.0
 
