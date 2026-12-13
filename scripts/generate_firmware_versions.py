@@ -45,6 +45,9 @@ NO_FALLBACK = frozenset({0x56, 0x58, 0x59})  # later commits rebuild the same na
 FLAT_UNTIL = 0x50  # up to 5.0 the images sit in the repository root, from 5.1 on in bin/
 HEADER_BOARD_FROM = 0x47  # the board byte (0x14) is set from 4.6 on, but the 4.6 CGG1M image still carries the CGG1 one
 HEAD = "HEAD"
+# Boards whose first image is newer than the 5.9 release: byte 0x14 read from bin/<board>_v59.bin on pvvx's master (2026-12-13).
+# DIY-SCD41 (hw 54) is listed in firmware.json but its image is missing there, so its byte is unknown.
+EXTRA_DEVICE_BYTE = {"ZB2TH01SHTC3": 0x3A, "TH03ZBPS": 0x3B, "MC7CH": 0x3E}
 
 
 def git(repo: Path, *args: str, binary: bool = False) -> str | bytes:
@@ -174,6 +177,7 @@ def main() -> None:
         "# Board -> device byte in the image header (0x14), the same in every release from 4.6 on",
         "DEVICE_BYTE: dict[str, int] = {",
         *(f'    "{b}": 0x{device_byte[b]:02X},' for b in boards if b in device_byte),
+        *(f'    "{b}": 0x{v:02X},' for b, v in EXTRA_DEVICE_BYTE.items() if b not in device_byte),
         "}",
         "",
         "# Hardware ids 0..14 (src/app.h enum): first release that knows the id; ids from 16 on belong to boards whose first image is",

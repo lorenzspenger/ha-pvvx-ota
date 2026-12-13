@@ -207,6 +207,15 @@ async def test_without_a_catalog_the_skip_flag_flashes_but_every_other_check_sti
     assert client.writes == []
 
 
+async def test_a_local_file_with_another_boards_header_is_refused_before_anything_is_sent(hass, sensor):
+    client, tmp = sensor
+    wrong = write(tmp, "ATC_v59.bin", image(device_byte=0x02))  # named ATC, header of a CGG1
+    p1, p2 = patch_catalog()
+    with p1, p2, patch_connection(client), pytest.raises(Exception, match="not that of board ATC"):
+        await flash_file(hass, wrong)
+    assert client.writes == []
+
+
 async def test_the_skip_flag_does_not_waive_the_battery_check(hass, sensor):
     client, tmp = sensor
     odd = write(tmp, "whatever_name.bin")

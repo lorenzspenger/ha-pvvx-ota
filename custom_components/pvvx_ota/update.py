@@ -1015,8 +1015,12 @@ class PvvxUpdateEntity(UpdateEntity):
                         assert catalog is not None
                         assert plan is not None
                         target = plan
-                        # the beta image already passed the board check in choose_target; size/CRC follow in download
-                        fw = await self._fetched(shared.source.async_download(target.source or catalog.image_for(hw)))
+                        # the file name was matched to the board in choose_target; size/CRC and the header's board byte follow in download
+                        fw = await self._fetched(
+                            shared.source.async_download(
+                                target.source or catalog.image_for(hw), catalog.board_for(hw), target.version
+                            )
+                        )
                     else:
                         assert filename is not None
                         if skip_board_check:

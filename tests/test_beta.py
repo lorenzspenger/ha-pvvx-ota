@@ -105,6 +105,9 @@ def test_betafw_not_a_list_is_ignored():
     assert cat(betafw="nonsense").beta_images == ()
 
 
+header_checks: list[tuple[str | None, int | None]] = []
+
+
 # -- entity ---------------------------------------------------------------------------
 async def setup_beta_entry(hass, catalog, options=None, hw=0):
     entry = MockConfigEntry(
@@ -117,6 +120,7 @@ async def setup_beta_entry(hass, catalog, options=None, hw=0):
     entry.add_to_hass(hass)
     cfg_bytes = bytes([0x55, 0x59, 0xA3, 0x05, 0x04, 0x06, 0x10, 0x04, 0xA9, 0x13, 0x37, hw, 0x00])
     downloads: list[str] = []
+    header_checks.clear()
 
     @asynccontextmanager
     async def fake(hass_, address, name):
@@ -129,8 +133,9 @@ async def setup_beta_entry(hass, catalog, options=None, hw=0):
     async def get_catalog(self):
         return catalog
 
-    async def download(self, path):
+    async def download(self, path, board=None, version=None):
         downloads.append(path)
+        header_checks.append((board, version))  # what the real download compares the image header against
         return image(500)
 
     ctx = (
@@ -175,6 +180,7 @@ async def test_switch_on_offers_beta_and_flashes_the_beta_image(hass: HomeAssist
         assert "newer than this integration knows" in st.attributes["release_summary"]
         await hass.services.async_call(DOMAIN, "flash_latest", {"entity_id": "update.atc_000001"}, blocking=True)
         assert downloads == ["bin/ATC_v60.bin"]
+        assert header_checks == [("ATC", 0x60)]  # the beta image is checked against the sensor's board byte too
         entry.runtime_data.end_session()  # the version check of the first flash is not under test here
         entry.runtime_data.quiet_until = 0.0  # nor its quiet period
         # switching off returns to stable
