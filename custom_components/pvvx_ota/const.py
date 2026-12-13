@@ -35,6 +35,7 @@ CONF_LOST_CALIB = "lost_calib"  # entry data while the repair issue "calibration
 VERIFY_PENDING_MAX_AGE = (
     2 * 3600
 )  # seconds after which a verify_pending marker (a restart long after a flash) is ignored and dropped
+HA_STOP_WAIT = 5.0  # seconds Home Assistant's stop waits for the cancelled flash and background work
 STOP_FLASH_WAIT = 10.0  # seconds an unload waits for a cancelled transfer to let go of the connection and the lock
 POST_FLASH_ATTEMPTS = 8  # attempts before the "flash may not have been applied" issue is raised
 MAX_DOWNLOAD = 0x30000

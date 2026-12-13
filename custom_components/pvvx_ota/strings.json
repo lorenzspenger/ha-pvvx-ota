@@ -201,6 +201,9 @@
     "battery_low": {
       "message": "{name}: the battery is at {volts} V, below the limit of {limit} V. Replace the battery first, or call the action again with force: true."
     },
+    "ha_stopping": {
+      "message": "{name}: Home Assistant is stopping, so the operation was not started."
+    },
     "queue_timeout": {
       "message": "{name}: waited more than {hours} h for the earlier firmware operations."
     },

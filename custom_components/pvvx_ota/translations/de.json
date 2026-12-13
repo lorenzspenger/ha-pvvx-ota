@@ -201,6 +201,9 @@
     "battery_low": {
       "message": "{name}: Die Batterie hat {volts} V und liegt unter dem Grenzwert von {limit} V. Wechsle zuerst die Batterie oder rufe die Aktion mit force: true erneut auf."
     },
+    "ha_stopping": {
+      "message": "{name}: Home Assistant wird gerade beendet, der Vorgang wurde nicht gestartet."
+    },
     "queue_timeout": {
       "message": "{name}: Länger als {hours} h auf die vorherigen Firmware-Vorgänge gewartet."
     },

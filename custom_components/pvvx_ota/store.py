@@ -203,6 +203,14 @@ class ConfigStore:
         self._closed = True
         self._pending = {}
 
+    def async_stop(self) -> None:
+        """Home Assistant is stopping: a waiting batch and the first read are cancelled now (callers waiting for the batch get
+        the unloaded error), not left for the shutdown to cancel."""
+        self.async_close()
+        for task in (self._flush, self.first_read):
+            if task is not None and not task.done():
+                task.cancel()
+
     @property
     def reload_busy(self) -> bool:
         """This sensor is being flashed or its post-flash check is pending (also after a restart, before the resumed check has
