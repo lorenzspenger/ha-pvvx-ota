@@ -66,7 +66,7 @@ rules:
     status: done
   entity-unavailable:
     status: todo
-    comment: Not met. Entities are unavailable until the first successful read, while a flash runs, and when the stored firmware is not a verified pvvx version, but not afterwards. The integration never polls and keeps no connection, so a sensor that goes out of reach after its first read keeps its last values as available (ConfigStore.available looks only at the stored block, the verified firmware and the flash state; a failed read is logged and raises an error for the action that asked for it, see log-when-unavailable). Needs an availability source, for example Home Assistant's Bluetooth advertisement tracking, which is not designed yet. Planned after 1.0.
+    comment: Not met. Entities are unavailable until the first successful read, while a flash runs, and when the stored firmware is not a verified pvvx version, but not afterwards. The device read runs on a timer (option device_poll_interval, every 1, 3 or 7 days) and after a flash, and no connection is kept between reads; a failed read only calls ConfigStore.mark_unreachable and never makes the entities unavailable, so a sensor that goes out of reach after its first read keeps its last values as available (ConfigStore.available looks only at the stored block, the verified firmware and the flash state; a failed read is logged and raises an error for the action that asked for it, see log-when-unavailable). Needs an availability source, for example Home Assistant's Bluetooth advertisement tracking, which is not designed yet. Planned after 1.0.
   integration-owner:
     status: done
   log-when-unavailable:

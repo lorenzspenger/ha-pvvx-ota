@@ -1,15 +1,13 @@
 name: Release check
 
-# The gate before a release: a pushed version tag (or a published release) runs the same lint, tests and validation as the
+# The gate before a release: a pushed version tag runs the same lint, tests and validation as the
 # normal workflows, and checks that the tag names the version in manifest.json. The checks are the existing workflows,
-# called as reusable workflows (they also keep running on their own triggers). A failure here means: do not publish the
+# called as reusable workflows (which stay on their own triggers, minus tags). A failure here means: do not publish the
 # release (delete the tag or release, fix, tag again). docs/release-checklist.md has the whole routine.
 
 on:
   push:
     tags: ["v*"]
-  release:
-    types: [published]
 
 permissions:
   contents: read
@@ -22,7 +20,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Compare the tag with custom_components/pvvx_ota/manifest.json
         env:
-          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+          TAG: ${{ github.ref_name }}
         run: |
           python - <<'PY'
           import json, os, re, sys
