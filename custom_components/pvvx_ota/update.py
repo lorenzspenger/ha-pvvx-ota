@@ -218,6 +218,7 @@ class PvvxUpdateEntity(UpdateEntity):
         self._catalog: Catalog | None = None
         self._catalog_error: str | None = None
         self._queued_task: asyncio.Task[None] | None = None  # set while this entity waits in the firmware queue
+        self._own_session: FlashSession | None = None  # the session of the flash this entity runs now
         self._flash_task: asyncio.Task[Any] | None = None  # the task that runs a flash, from the queue to its end
         self._work: set[asyncio.Task[Any]] = set()  # background work of this entity that Home Assistant's stop cancels
         self._cancel_device_poll: Callable[[], None] | None = None
@@ -1015,10 +1016,11 @@ class PvvxUpdateEntity(UpdateEntity):
         wanted: int | None = None,
     ) -> None:
         self._flash_task = asyncio.current_task()
+        self._own_session = None
         try:
             await self._async_flash_run(local, filename, force, skip_board_check, wanted)
         except asyncio.CancelledError:
-            session = self._store_cfg.session
+            session = self._own_session  # this flash's own, not an earlier unconfirmed one that is still pending
             if self.hass.is_stopping and not (session is not None and session.end_marker_sent):
                 # queued, waiting for the reboot, downloading or connecting when Home Assistant stops: nothing was sent
                 asyncio.current_task().uncancel()  # type: ignore[union-attr]
@@ -1074,7 +1076,7 @@ class PvvxUpdateEntity(UpdateEntity):
                     self._store_cfg.set_raw(raw)
                     await self._store_cfg.auto_clock(client, raw)  # never fatal
                     # snapshot (a flash can reset settings), then the session
-                    session = self._store_cfg.begin_flash(inherit=inherit)
+                    session = self._own_session = self._store_cfg.begin_flash(inherit=inherit)
                     plan: Target | None = None
                     if local is None and wanted is None:
                         assert catalog is not None

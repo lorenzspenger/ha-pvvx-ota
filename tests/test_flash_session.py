@@ -427,3 +427,24 @@ async def test_ha_stopping_at_the_last_status_read_writes_no_end_marker(hass: Ho
         assert ir.async_get(hass).async_get_issue(DOMAIN, f"flash_failed_{MAC_A}") is None
     finally:
         [c.stop() for c in ctx]
+
+
+async def test_a_queued_flash_gets_ha_stopping_while_an_earlier_unconfirmed_session_is_pending(
+    hass: HomeAssistant, enable_bluetooth
+):
+    """The end-marker check looks at the cancelled flash's own session, not at an earlier one with its end marker sent."""
+    gate = asyncio.Event()
+    entries, log, ctx = await setup_two(hass, gate)
+    try:
+        earlier = entries["B"].runtime_data.open_session(0x59, False)  # an earlier flash of B, unconfirmed
+        earlier.end_marker_sent, earlier.state = True, "unconfirmed"
+        first = start_install(hass, "update.sensor_a")
+        await wait_for(lambda: "A:started" in log)
+        queued = start_install(hass, "update.sensor_b")
+        await wait_for(lambda: len(get_shared(hass).waiting) == 1)
+        await stop_ha(hass)
+        await asyncio.gather(first, queued, return_exceptions=True)
+        assert queued.exception().translation_key == "ha_stopping"
+    finally:
+        gate.set()
+        [c.stop() for c in ctx]
