@@ -7,6 +7,7 @@ import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import voluptuous as vol
@@ -23,10 +24,11 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 from homeassistant.const import CONF_ADDRESS
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HassJob, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector
+from homeassistant.helpers.event import async_call_later
 
 from .const import (
     CONF_AUTO_CLOCK_SYNC,
@@ -49,11 +51,13 @@ from .const import (
 )
 from .device import async_connected, connected_source
 from .ota import NotPvvxError, OtaError, PairingRequiredError, ProbeLinkError, read_cfg
-from .pairing import PairConnectError, async_pair, pairing_proxies
+from .pairing import PairConnectError, async_forget_bond_later, async_pair, pairing_proxies
 from .registry import find_devices
 from .shared import get_shared
 
 _LOGGER = logging.getLogger(__name__)
+
+FORGET_BOND_DELAY = 5  # seconds: lets a winning flow create its entry before the forget looks for it
 
 # pvvx custom firmware names itself <MODEL>_<last 3 MAC bytes>, e.g. ATC_F02AED
 NAME_RE = re.compile(r"^[A-Za-z0-9]+_[0-9A-F]{6}$")
@@ -119,6 +123,21 @@ class PairOutcome:
     abort: str | None = None  # flow abort reason (not a pvvx sensor)
 
 
+def _forget_job(hass: HomeAssistant, address: str, source: str) -> HassJob[[datetime], None]:
+    """The delayed forget of a bond no entry owns. It holds the hass object only (not the removed flow), and stands back while
+    another flow of the same sensor is open: that flow may be pairing or verifying right now, which the proxy's pairer-busy
+    entity does not show (an older package has none)."""
+
+    @callback
+    def forget(_now: datetime) -> None:
+        if hass.config_entries.flow.async_progress_by_handler(DOMAIN, match_context={"unique_id": address.upper()}):
+            _LOGGER.debug("Another flow of %s is open: the bond through %s is not forgotten", address, source)
+            return
+        async_forget_bond_later(hass, address, source)
+
+    return HassJob(forget, cancel_on_shutdown=True)
+
+
 class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the flow."""
 
@@ -139,6 +158,19 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         self._pair_task: asyncio.Task[PairOutcome] | None = None  # the running pairing (progress step)
         self._pair_pin = 0  # the PIN of that pairing, kept for the entry; never logged
         self._pin_target: tuple[str, str] | None = None  # (address, name) of the sensor the PIN step is for
+        self._created_bonds: set[tuple[str, str]] = (
+            set()
+        )  # (address, proxy source) paired in this flow, no entry has them yet
+
+    @callback
+    def async_remove(self) -> None:
+        """The flow ended. A pairing that no entry took over (the dialog was closed after a pairing, or the verification failed)
+        leaves a bond on the proxy for a sensor without an entry: ask the proxy to forget it."""
+        # Not at once: when this flow is aborted because another flow of the same sensor won, that flow's entry may not exist
+        # yet, and the forget would take the bond the winner just made. Later the entry is there and ``_bonded_again`` spares it.
+        for address, source in self._created_bonds:
+            async_call_later(self.hass, FORGET_BOND_DELAY, _forget_job(self.hass, address, source))
+        self._created_bonds.clear()
 
     async def async_step_bluetooth(self, discovery_info: BluetoothServiceInfoBleak) -> ConfigFlowResult:
         """Discovered through the manifest matchers."""
@@ -295,6 +327,9 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         try:
             require_free_lock(self.hass)
             async with get_shared(self.hass).lock:
+                # recorded before the call: a dialog closed while the proxy pairs still forgets (forgetting a bond that was
+                # never made is harmless)
+                self._created_bonds.add((address, proxy.source))
                 pair_result = await async_pair(self.hass, proxy, address, pin)
                 async with async_connected(
                     self.hass, address, name, encrypt=True, bonded_scanner=proxy.source
@@ -377,6 +412,7 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         if outcome.ok is None:
             return self._failed_form("pin", address, name, outcome)
         ver, hw, source = outcome.ok
+        self._created_bonds.clear()  # the entry takes the bond over
         self._pairing_ok(address)
         return self.async_create_entry(
             title=name,
@@ -454,6 +490,7 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         if outcome.ok is None:
             return self._failed_form(step_id, address, entry.title, outcome)
         ver, hw, source = outcome.ok
+        self._created_bonds.clear()  # the entry takes the bond over
         self._pairing_ok(address)
         for key in ("pin_set", "pin_bond_lost", "pin_proxy_missing"):
             ir.async_delete_issue(self.hass, DOMAIN, f"{key}_{entry.entry_id}")
