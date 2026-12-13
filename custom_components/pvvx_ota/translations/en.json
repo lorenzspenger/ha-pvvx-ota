@@ -212,6 +212,9 @@
     "flash_failed_unloaded": {
       "message": "Flashing {name} was stopped: the integration was unloaded before the end marker. The sensor keeps its old firmware; try again."
     },
+    "setting_not_written_unloaded": {
+      "message": "{name}: the integration was unloaded before the setting was written. Nothing was changed on the sensor; try again."
+    },
     "calibration_not_written": {
       "message": "The sensor did not take the saved calibration of {name}. Check that it is in range and try again."
     },
