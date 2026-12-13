@@ -114,7 +114,8 @@ async def test_postponed_reload_is_skipped_when_no_longer_needed(setup, monkeypa
     store.session = object()
     store.async_reload_when_idle(lambda: False)
     store.session = None
-    await settle()  # the wait looks again on every loop turn, finds the sensor idle and the reload not needed
+    await wait_until(lambda: store._reload_wait.done())
+    await settle()  # the wait looked again on every loop turn, finds the sensor idle and the reload not needed
     assert reloads == []
 
 

@@ -45,6 +45,7 @@ class FakeScanner:
         self.adapter_idx = None
         self._clients: set = set()
         self.connecting: list[str] = []
+        self.failures: dict[str, int] = {}
         self.connector = SimpleNamespace(client=self._new_backend, can_connect=lambda: True)
         self._backends = backends
 
@@ -55,13 +56,16 @@ class FakeScanner:
         self.connecting.append(address)
 
     def _finished_connecting(self, address, connected):
-        pass
+        if connected:
+            self.failures.pop(address, None)
+        else:
+            self.failures[address] = self.failures.get(address, 0) + 1  # as habluetooth's _add_connect_failure
 
     def get_discovered_device_advertisement_data(self, address):
         return None
 
     def connection_failures(self, address):
-        return 0
+        return self.failures.get(address, 0)
 
     def connections_in_progress(self):
         return 0
@@ -85,13 +89,17 @@ class FakeManager:
         self.rssi[source] = rssi
         return scanner
 
+    def score(self, scanner, address, rssi_diff):
+        """habluetooth's BaseHaScanner._score_connection_paths: each earlier failure costs rssi_diff * 0.51."""
+        return self.rssi[scanner.source] - max(rssi_diff, 1) * scanner.connection_failures(address) * 0.51
+
     def paths(self, address, connectable=True):
         return [
             SimpleNamespace(
                 scanner=s,
                 ble_device=BLEDevice(address, "ATC_000001", {"source": s.source}),
                 advertisement=SimpleNamespace(rssi=self.rssi[s.source]),
-                score_connection_path=lambda diff, _s=s: float(self.rssi[_s.source]),
+                score_connection_path=lambda diff, _s=s, _a=address: self.score(_s, _a, diff),
             )
             for s in self.scanners.values()
         ]
@@ -131,9 +139,6 @@ class Sensor(FakeClient):
         ):  # this proxy cannot reach the sensor (out of slots, weak link, ...)
             self.link.failing[self.source] -= 1
             self.link.attempts.append(self.source)
-            self.link.manager.rssi[self.source] -= (
-                100  # habluetooth scores a path that just failed down for the next try
-            )
             raise BleakError(f"connection through {self.source} failed")
         self.connected_flag = True
         self.link.connects.append(self.source)
@@ -352,11 +357,12 @@ async def test_a_plain_sensor_fails_over_to_the_next_proxy_when_the_best_one_can
     world.add_scanner(PROXY, -40)  # the strongest, but it cannot reach the sensor (no free slot, a link that drops)
     world.add_scanner(OTHER, -70)
     world.link.failing = {PROXY: 99}
-    world.expect(2)
+    world.expect(3)
     async with dev.async_connected(hass, MAC, "ATC") as client:
         assert client.is_connected and dev.connected_source(client) == OTHER
         assert get_shared(hass).links[MAC].startswith("proxy 02")  # the recorded link is the one that really works
-    assert world.link.attempts == [PROXY] and world.link.connects == [OTHER]
+    # habluetooth's score: -40 - 30 * 0.51 per failure = -55 (still best), -71 after two: only then the other proxy
+    assert world.link.attempts == [PROXY, PROXY] and world.link.connects == [OTHER]
     assert world.link.disconnects == 1  # only the link that came up is dropped, once
 
 
@@ -368,12 +374,8 @@ async def test_every_proxy_failing_is_one_connect_failed_error_after_the_retries
     with raises_key("connect_failed", address=MAC):
         async with dev.async_connected(hass, MAC, "ATC"):
             pytest.fail("must not get a client")
-    assert world.link.connects == [] and world.link.attempts == [
-        PROXY,
-        OTHER,
-        PROXY,
-        OTHER,
-    ]  # each retry tries the other proxy
+    # the scores follow habluetooth's failure penalty: the best proxy twice, then the other, then the best again
+    assert world.link.connects == [] and world.link.attempts == [PROXY, PROXY, OTHER, PROXY]
     assert not get_shared(hass).links  # no link recorded for a connection that never came up
 
 

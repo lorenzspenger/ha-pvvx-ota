@@ -742,21 +742,17 @@ async def test_pair_checks_the_package_version(hass: HomeAssistant, monkeypatch)
 
 async def test_pair_waits_for_the_pairer_to_go_idle(hass: HomeAssistant, monkeypatch):
 
-    monkeypatch.setattr(pairing, "PAIR_BUSY_APPEAR", 0.05)
-    monkeypatch.setattr(pairing, "PAIR_AFTER_IDLE", 0.05)
+    monkeypatch.setattr(pairing, "PAIR_BUSY_APPEAR", 0)  # no timer in the way: only the busy entity can hold it back
+    monkeypatch.setattr(pairing, "PAIR_AFTER_IDLE", 0)
     entity_id = proxy_with_busy_entity(hass)
     hass.states.async_set(entity_id, "off")
     calls = offer(hass, "proxy_1")
-    order: list[str] = []
     hass.states.async_set(entity_id, "on")  # the pairer is busy until the test says it is done
     pair = hass.async_create_task(pairing.async_pair(hass, PROXY_OFFER, MAC, SECRET_PIN, wait=0))
     await settle()
     assert not pair.done() and len(calls) == 1  # it has called the proxy and waits for the pairer
-    order.append("pairer done")
-    hass.states.async_set(entity_id, "off")
+    hass.states.async_set(entity_id, "off")  # the pairer is done: only now may it return
     await pair
-    order.append("pair returned")
-    assert order == ["pairer done", "pair returned"]  # it did not return while the pairer was busy
 
 
 async def test_pair_gives_up_waiting_for_a_stuck_pairer_and_falls_back_without_the_entity(

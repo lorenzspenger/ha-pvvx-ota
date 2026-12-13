@@ -13,7 +13,7 @@ ignore = ["ASYNC109", "E501"]  # ASYNC109: explicit timeout parameters are inten
 asyncio_mode = "auto"
 testpaths = ["tests"]
 timeout = 60  # seconds per test (pytest-timeout): a hang fails that test instead of stalling the run
-timeout_func_only = true  # fixtures set up and torn down outside the limit
+timeout_func_only = false  # fixture setup and teardown count too: a hanging teardown must not run unbounded
 markers = [
     "real_defaults: keep the shipped entity enabled defaults",
     "unheard: no connectable scanner has heard the sensor",

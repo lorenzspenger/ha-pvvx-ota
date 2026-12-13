@@ -161,7 +161,9 @@ async def test_a_cancelled_flash_leaves_the_old_firmware_and_no_issue(
             await hass.async_block_till_done()
         assert install.cancelled() and not started and not client.marker_sent
         assert issue_keys(hass, entry) == (None, False)  # cancelled is not failed: nothing to repair
-        assert entry.runtime_data.last_flash["result"] != "ok"
+        assert (
+            entry.runtime_data.last_flash["result"] == "failed before the transfer"
+        )  # a plain cancel leaves the record as it started
         assert attrs(hass)["installed_version"] == "5.8"
         assert_idle(hass, entry)
         assert client.disconnected  # the link was dropped

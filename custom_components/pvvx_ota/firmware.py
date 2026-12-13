@@ -81,7 +81,7 @@ def parse_catalog(data: dict[str, Any]) -> Catalog:
             images=tuple(str(x) for x in data["custom"]),
             beta_images=tuple(str(x) for x in data["betafw"]) if isinstance(data.get("betafw"), list) else (),
         )
-    except (KeyError, TypeError, ValueError) as err:
+    except (KeyError, TypeError, ValueError, OverflowError) as err:
         raise FirmwareError(f"unexpected firmware.json format: {err}") from err
 
 

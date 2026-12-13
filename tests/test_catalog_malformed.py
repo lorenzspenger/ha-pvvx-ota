@@ -123,11 +123,7 @@ async def test_a_body_that_cannot_be_read_is_reported_or_ignored_like_any_fetch_
     assert (await src.async_catalog()).version == 89
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG firmware.py parse_catalog: int(float('inf')) raises OverflowError, which neither parse_catalog nor "
-    "async_catalog catches (json.loads accepts 1e999 as inf), so the update check dies with a raw OverflowError",
-)
+# json.loads accepts 1e999 as inf: int(inf) raises OverflowError, which must not escape the update check
 async def test_an_infinite_version_is_a_firmware_error_not_an_overflow():
     with pytest.raises(FirmwareError):
         await FirmwareSource(Net(Resp({"version": float("inf"), "custom": ["bin/ATC_v59.bin"]}))).async_catalog()
