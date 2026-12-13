@@ -187,7 +187,7 @@ Failures never affect the connection. The option *Set the clock automatically* s
 
 The diagnostic sensor *Clock drift* (disabled by default; enable it on the sensor's device page) shows the last measurement. Its state is the drift in ppm (positive: the sensor clock ran fast) with the time of the measurement, the window in hours, whether the tick step was changed and the current tick step delta from 16 000 000 (when known) as attributes. The last measurement is also part of the diagnostics file.
 
-The sensor is updated only by measurements made in connections that happen anyway, never causes a connection of its own (enabling it counts as an enabled settings entity, so the first read after a start runs for it), keeps its value over a restart of Home Assistant and stays unknown on a sensor that was restarted and has not been measured since. It is only created on boards that have the time-adjust service: it is not created on the MJWSD05MMC, the LYWSD02MMC and the MJWSD07MMC, and an entity that exists there is removed when the integration is next reloaded or Home Assistant restarts. How the integration finds out which boards qualify is in [design-notes.md](design-notes.md#clock-drift-details).
+The *Clock drift* sensor is updated only by measurements made in connections that happen anyway, never causes a connection of its own (enabling it counts as an enabled settings entity, so the first read after a start runs for it), keeps its value over a restart of Home Assistant and stays unknown on a sensor that was restarted and has not been measured since. It is only created on boards that have the time-adjust service: it is not created on the MJWSD05MMC, the LYWSD02MMC and the MJWSD07MMC, and an entity that exists there is removed when the integration is next reloaded or Home Assistant restarts, after the first read has found out. How the integration finds out which boards qualify is in [design-notes.md](design-notes.md#clock-drift-details).
 
 ## Actions
 
@@ -202,7 +202,7 @@ All actions are admin only and target the sensor's update entity. Action names, 
 
 **`set_encryption`.** With `enable` it stores a key and switches encrypted adverts on: a key you give, or a generated one when encryption is currently off.
 
-When encryption is already on, `enable: true with neither `key` nor `keep_key` is refused and changes nothing (a new key would cut the sensor off from BTHome): pass `keep_key: true` to keep the key BTHome already has, or an explicit `key`; with `enable: false` it switches them off.
+When encryption is already on, `enable: true` with neither `key` nor `keep_key` is refused and changes nothing (a new key would cut the sensor off from BTHome): pass `keep_key: true` to keep the key BTHome already has, or an explicit `key`; with `enable: false` it switches them off.
 
 The **key is returned only in the action's response** (Developer tools → Actions shows it) and is never put in an entity, attribute or log. Home Assistant's BTHome entry for the sensor then needs that key; this integration does not touch it.
 

@@ -21,14 +21,14 @@ Follow the [Install section of the README](../README.md#install) (Marketplace, H
 ## What you see afterwards
 
 * The entities sit on the sensor's existing BTHome device; nothing on that device is renamed or moved.
-* Only three entities are enabled by default: the **Firmware** update entity and the buttons *Refresh configuration* and *Restore settings from before the last flash or reset*. All settings entities (intervals, TX power, display options, offsets, clock sync and more) are disabled; enable the ones you need on the device page.
-* The update entity shows the installed version (read over Bluetooth, by default every 3 days) and the latest release from pvvx. The sensor options (*Configure*) have a minimum battery voltage for a flash (default 2.5 V), automatic clock setting (on) and switching BTHome encryption back on after a flash (on). Beta and unverified firmware are not offered unless you ask for them.
+* Only three entities are enabled by default: the update entity and the buttons *Refresh configuration* and *Restore settings from before the last flash or reset*. All settings entities (intervals, TX power, display options, offsets, clock sync and more) are disabled; enable the ones you need on the device page.
+* The update entity shows the installed version (read over Bluetooth, by default every 3 days) and the latest release from pvvx. The sensor options (*Configure*) have a minimum battery voltage for a flash (default 2.5 V), automatic clock setting (on) and switching BTHome encryption back on after a flash (on). Beta firmware is offered only while the *Beta firmware* switch (a disabled entity) is on, and firmware the integration has not verified only with the sensor option *Offer unverified firmware*.
 
 The full list is in [usage.md](usage.md#entities) and [usage.md](usage.md#options).
 
 ## Your first update
 
-Open the Firmware entity and press *Install* (or use *Settings → Updates*). A flash takes about 1.5 to 3 minutes on a good link and shows its progress. Before it starts, the integration checks the image for your board and the battery voltage, and saves the sensor's settings. If anything looks wrong (weak link, low battery), it stops and the sensor keeps its old firmware.
+Open the update entity and press *Install* (or use *Settings → Updates*). A flash takes about 1.5 to 3 minutes on a good link and shows its progress. Before it starts, the integration checks the image for your board and the battery voltage, and saves the sensor's settings. If anything looks wrong (weak link, low battery), it stops and the sensor keeps its old firmware.
 
 After the transfer the sensor restarts. The integration waits about 30 s and then checks the new version; the update entity stays in progress until that check ends. If settings differ afterwards, a repair issue offers to restore them. Details: [After a flash](usage.md#after-a-flash).
 

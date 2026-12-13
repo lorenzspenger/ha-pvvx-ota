@@ -68,7 +68,7 @@ The status is read after every 8th block, as pvvx's TelinkMiFlasher does (`ota.O
 - Before a proxy restart, the same proxy aborted five flashes with "status read timed out" at -49 to -84 dBm; after the restart all runs at 8 to 12 worked.
 
 ## Development
-The design background for PIN pairing and flash speed is in [the sections above](design-notes.md). Contributions are welcome.
+The design background for PIN pairing and flash speed is in the sections above. Contributions are welcome.
 
 ```
 uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -r requirements_test.txt
@@ -108,8 +108,6 @@ Some PIN sensors may still refuse the first protected write after a correct pair
 
 ## Timeouts and limits
 
-Moved here from the usage page.
-
 | What | Value |
 |---|---|
 | Connect, all retries and proxies | 25 s |
@@ -133,5 +131,5 @@ Implementation notes for the clock drift calibration described in [usage.md](usa
 
 * The new tick step is the old one multiplied by sensor time divided by real time, limited to the range of the time-adjust command (16 timer ticks per ppm, about plus/minus 2048 ppm).
 * The sensor's clock keeps running during a connection, so the host time is taken at the moment of the read, and the new time is taken at the moment of the write.
-* Whether a board has the time-adjust service is read from the sensor's service list (firmware 4.7 and later) or, on older firmware, concluded from the clock reply. While this is not known yet the *Clock drift* sensor is created as before; the first read then removes it where it does not apply.
+* Whether a board has the time-adjust service is read from the sensor's service list (firmware 4.7 and later) or, on older firmware, concluded from the clock reply. While this is not known yet the *Clock drift* sensor is created as before; an entity that exists on a board without it is removed when the integration is next reloaded or Home Assistant restarts, after the first read has found out.
 
