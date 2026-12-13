@@ -431,6 +431,10 @@
       "title": "{proxy}: pairing package out of date",
       "description": "The ESPHome pairing package on the proxy {proxy} is older than this integration expects (or has no version). Pairing still works, but newer features and error detection may be missing. Update the package in the proxy's YAML and compile it again (see the PIN sensor documentation). It clears by itself when the proxy reports the current version."
     },
+    "comfort_not_carried": {
+      "title": "{name}: the comfort parameters were not carried over the flash",
+      "description": "The flash reset the comfort parameters of the sensor (the temperature and humidity range in which the display shows the happy smiley) to the defaults, and the saved values could not be written back (for example because Home Assistant restarted and the sensor was out of reach for too long). The range was: temperature {temp_low} to {temp_high} °C, humidity {humi_low} to {humi_high} %. If you had changed it, set it again with TelinkMiFlasher. It clears when you select Ignore on the repair or a later flash carries the comfort parameters."
+    },
     "calibration_not_carried": {
       "title": "{name}: the calibration was not carried over the flash",
       "description": "The flash reset the sensor's temperature and humidity calibration (offsets) to the factory values, and the saved values could not be written back (for example because Home Assistant restarted and the sensor was out of reach for too long). The offsets were: temperature {temperature}, humidity {humidity} (? means unknown). If you had calibrated this sensor, set them again with the temperature and humidity offset numbers (enable them on the sensor's device page first). It clears when an offset is set or a later flash carries the calibration."

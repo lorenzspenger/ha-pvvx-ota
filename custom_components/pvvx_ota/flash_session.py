@@ -47,6 +47,8 @@ class FlashSession:
         self._carry_calib: Coef | None = None
         # the clock tick step read before such a flash (memory only; the flash resets it to nominal)
         self._carry_step: int | None = None
+        # the comfort parameters (command 0x20) read before such a flash (memory and entry data; the flash resets them)
+        self._carry_comfort: bytes | None = None
         self.carry_active = False  # a flash that may cross the boundary is under way (the key may still be None)
         self.transfer_task: asyncio.Task[Any] | None = None  # the task that runs the flash (an unload cancels it)
         self.transferring = False  # the flash itself (connection, transfer, end marker) is running
@@ -96,13 +98,27 @@ class FlashSession:
         step, self._carry_step = self._carry_step, None
         return step
 
+    @property
+    def carry_comfort(self) -> bytes | None:
+        return self._carry_comfort
+
+    def set_carry_comfort(self, params: bytes) -> None:
+        """Keep the comfort parameters in memory and in the entry data (not secret), like the coefficients."""
+        self._carry_comfort = params
+        self._store.persist_carry_comfort(params)
+
+    def take_carry_comfort(self) -> bytes | None:
+        params, self._carry_comfort = self._carry_comfort, None
+        return params
+
     def clear_carry(self, keep_persisted_calib: bool = False) -> None:
         self._carry_key = None
         self._carry_calib = None
         self._carry_step = None
+        self._carry_comfort = None
         self.carry_active = False
         if not keep_persisted_calib:
-            self._store.drop_persisted_calib()  # the tick step goes with it
+            self._store.drop_persisted_calib()  # the tick step and the comfort parameters go with it
 
     # -- the persisted marker (entry data, no secrets) -------------------
     def write_marker(self) -> None:

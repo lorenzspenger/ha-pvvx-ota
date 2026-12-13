@@ -30,6 +30,7 @@ from homeassistant.util import dt as dt_util
 
 from . import calib as calibmod
 from . import config as cfgmod
+from . import services as servicesmod
 from .config import VERIFIED_VERSIONS
 from .const import (
     BATTERY_MAX_AGE,
@@ -470,10 +471,11 @@ class PvvxUpdateEntity(UpdateEntity):
         if self._is_current(target) or not cfgmod.crosses_eep_boundary(self._version, target.version):
             return None
         calibration = "" if (self._version or 0) < calibmod.MIN_VERSION else "the temperature/humidity calibration, "
+        comfort = "" if servicesmod.has_screen(self._entry) is False else ", the comfort parameters"
         note = (
             "**This update crosses firmware 5.8, which erases what the sensor stored.** After the flash the integration "
-            f"writes back the BTHome encryption key, {calibration}the clock tick step and the "
-            "configuration settings, and sets the clock. The comfort, trigger and reed-switch settings and the device name "
+            f"writes back the BTHome encryption key, {calibration}the clock tick step{comfort} and the "
+            "configuration settings, and sets the clock. The trigger and reed-switch settings and the device name "
             "return to their defaults."
         )
         if self._entry.data.get(CONF_PIN_BONDED):
@@ -1357,8 +1359,13 @@ class PvvxUpdateEntity(UpdateEntity):
             _LOGGER.debug("%s: dropping a stale post-flash check marker (%.0f s old)", self._name, age)
             self._store_cfg.clear_verify_marker()
             self._store_cfg.end_session()
+            comfort = (
+                self._store_cfg._persisted_comfort()
+            )  # read first: calibration_not_carried drops the persisted values
             if self._entry.data.get(CONF_CARRY_CALIB) is not None:
                 self._store_cfg.calibration_not_carried()  # the window is over, the coefficients were never written
+            if comfort is not None:
+                self._store_cfg.comfort_not_carried(comfort)  # the window is over, the parameters were never written
             self._store_cfg.drop_persisted_calib()  # and the tick step with them
             return
         delay = max(POST_FLASH_DELAY - max(age, 0.0), FIRST_READ_STAGGER)

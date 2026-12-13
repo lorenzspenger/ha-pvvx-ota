@@ -76,6 +76,13 @@ class FakeClient:
         self.step_ignored = False  # a 0x24 write is answered but not kept
         self.step_stores: int | None = None  # a 0x24 write stores this step instead (a broken firmware)
         self.step_no_reply = False
+        # command 0x20 comfort parameters: 8 bytes (None: a board without a screen answers 0x20 0xFF)
+        self.comfort: bytes | None = struct.pack("<hhHH", 2100, 2600, 3000, 6000)
+        self.default_comfort = self.comfort  # what a flash across the EEPROM rewrite resets them to
+        self.comfort_commands: list[bytes] = []  # every 0x20 request
+        self.comfort_ignored = False  # a 0x20 write is answered with the old values
+        self.comfort_no_reply = False
+        self.comfort_failures = 0  # the next this many 0x20 writes get no answer (the link fails)
         self.restart_on_write = (
             False  # a key or settings write restarts the sensor (the clock falls back to a stale value)
         )
@@ -195,6 +202,21 @@ class FakeClient:
                 if not self.step_no_reply:
                     self._cb(char, bytearray(b"\x24" + self.tick_step.to_bytes(4, "little")))
                 return
+            if data[:1] == b"\x20":  # comfort parameters: get (no payload) / set (8 bytes), reply 0x20 + 8 bytes
+                self.comfort_commands.append(bytes(data))
+                if self.comfort is None:
+                    self._cb(char, bytearray(b"\x20\xff"))
+                    return
+                if len(data) > 1:
+                    if self.comfort_failures:
+                        self.comfort_failures -= 1
+                        return
+                    if not self.comfort_ignored:
+                        self.comfort = bytes(data[1:9])
+                    self.commands.append("comfort")
+                if not self.comfort_no_reply:
+                    self._cb(char, bytearray(b"\x20" + self.comfort))
+                return
             if (
                 data[:1] == b"\x00"
             ):  # device id: 0x00 + revision, hw, sw, dev_spec_data, services, bsensors (pvvx dev_id_t)
@@ -264,6 +286,8 @@ class FakeClient:
             self.bindkey = secrets.token_bytes(16)
             self.coef = self.default_coef
             self.tick_step = 16_000_000  # the EEPROM rewrite resets the clock tick step as well
+            if self.comfort is not None:
+                self.comfort = self.default_comfort  # ... and the comfort parameters
         else:
             body = self.cfg[2:]
         body = bytearray(body)
