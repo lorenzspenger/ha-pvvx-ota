@@ -6,6 +6,9 @@
         "description": "Wähle einen pvvx-Sensor, der aktualisiert werden soll.",
         "data": {
           "address": "Gerät"
+        },
+        "data_description": {
+          "address": "Der Sensor, der hinzugefügt werden soll. Es werden nur Sensoren in Reichweite aufgelistet."
         }
       },
       "bluetooth_confirm": {
@@ -16,6 +19,9 @@
         "description": "{name} hat eine PIN und noch kein Proxy hat sich mit ihm gekoppelt. Gib die PIN ein: Home Assistant übergibt sie einem Bluetooth-Proxy, der die Koppel-Aktion anbietet (der Proxy koppelt mit dem Sensor und behält die Kopplung). Das dauert etwa 30 bis 40 Sekunden. Die PIN wird in diesem Eintrag gespeichert, damit die Kopplung wiederholt werden kann, falls der Proxy sie verliert.",
         "data": {
           "pin": "PIN (1 bis 999999)"
+        },
+        "data_description": {
+          "pin": "Die PIN, die am Sensor gesetzt ist (1 bis 999999). Home Assistant gibt sie dem Proxy, der sich mit dem Sensor koppelt."
         }
       },
       "reauth_confirm": {
@@ -23,6 +29,9 @@
         "description": "{name} verweigert die Verbindung und für ihn ist keine PIN gespeichert (oder die gespeicherte funktioniert nicht mehr), daher ging die Kopplung mit dem Bluetooth-Proxy verloren. Gib die PIN ein: Home Assistant übergibt sie einem Proxy, der die Koppel-Aktion anbietet und den Sensor neu koppelt. Das dauert etwa 30 bis 40 Sekunden.",
         "data": {
           "pin": "PIN (1 bis 999999)"
+        },
+        "data_description": {
+          "pin": "Die PIN, die am Sensor gesetzt ist (1 bis 999999). Sie wird wieder in diesem Eintrag gespeichert und zum Koppeln des Sensors mit einem Proxy benutzt."
         }
       },
       "reconfigure": {
@@ -30,6 +39,9 @@
         "description": "Koppelt {name} mit seiner PIN über einen Proxy, der die Koppel-Aktion anbietet, und speichert die PIN, damit Home Assistant ihn selbst neu koppeln kann, falls der Proxy die Kopplung verliert. Nutze das, um die PIN zu speichern, einen Sensor zu koppeln, der seine PIN erst nach dem Hinzufügen bekam, oder die Kopplung auf einen anderen Proxy zu verlegen. Das dauert etwa 30 bis 40 Sekunden.",
         "data": {
           "pin": "PIN (1 bis 999999)"
+        },
+        "data_description": {
+          "pin": "Die PIN, die am Sensor gesetzt ist (1 bis 999999). Sie wird in diesem Eintrag gespeichert und zum Koppeln des Sensors mit einem Proxy benutzt."
         }
       }
     },
@@ -42,7 +54,8 @@
       "reauth_successful": "Die PIN wurde gespeichert und der Sensor ist neu gekoppelt.",
       "reconfigure_successful": "Die PIN wurde gespeichert und der Sensor ist gekoppelt.",
       "no_pairing_proxy": "Kein Proxy, der diesen Sensor hört, bietet die Koppel-Aktion an. Füge das Koppel-Paket zu einem Proxy hinzu (siehe docs/pin-sensors.md im Repository der Integration) und versuche es erneut.",
-      "no_pin": "Dieser Sensor hat keine PIN; hier ist nichts zu tun."
+      "no_pin": "Dieser Sensor hat keine PIN; hier ist nichts zu tun.",
+      "already_in_progress": "Die Einrichtung dieses Geräts läuft bereits."
     },
     "error": {
       "firmware_busy": "Ein Firmware-Vorgang (Flashen oder Alle aktualisieren) läuft gerade an einem anderen Sensor. Versuche es erneut, wenn er beendet ist.",
@@ -69,7 +82,7 @@
         },
         "force": {
           "name": "Erzwingen",
-          "description": "Auch flashen, wenn die Batteriespannung unter 2,5 V liegt."
+          "description": "Auch flashen, wenn die Batteriespannung unter dem in den Optionen eingestellten Grenzwert liegt (Standard 2,5 V). Ist die Spannung unbekannt, wird ohnehin nicht abgelehnt."
         },
         "skip_board_check": {
           "name": "Board-Prüfung überspringen",
@@ -83,7 +96,7 @@
       "fields": {
         "force": {
           "name": "Erzwingen",
-          "description": "Auch flashen, wenn die Batteriespannung unter 2,5 V liegt."
+          "description": "Auch flashen, wenn die Batteriespannung unter dem in den Optionen eingestellten Grenzwert liegt (Standard 2,5 V). Ist die Spannung unbekannt, wird ohnehin nicht abgelehnt."
         },
         "version": {
           "name": "Version",
@@ -195,13 +208,13 @@
       "message": "Flashen von {name} fehlgeschlagen: {error}"
     },
     "flash_failed_timeout": {
-      "message": "Flashen von {name} fehlgeschlagen: Der Sensor hat nicht rechtzeitig geantwortet. Der Sensor behält seine alte Firmware; versuche es erneut oder stelle einen Bluetooth-Proxy näher auf."
+      "message": "Flashen von {name} fehlgeschlagen: Der Sensor hat nicht rechtzeitig geantwortet. Der Sensor behält seine alte Firmware; versuche es erneut oder stelle einen Bluetooth-Proxy näher auf. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_link_lost": {
-      "message": "Flashen von {name} fehlgeschlagen: Die Bluetooth-Verbindung ist während der Übertragung abgebrochen. Der Sensor behält seine alte Firmware; versuche es erneut oder stelle einen Bluetooth-Proxy näher auf."
+      "message": "Flashen von {name} fehlgeschlagen: Die Bluetooth-Verbindung ist während der Übertragung abgebrochen. Der Sensor behält seine alte Firmware; versuche es erneut oder stelle einen Bluetooth-Proxy näher auf. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_slow_link": {
-      "message": "Flashen von {name} fehlgeschlagen: Die Bluetooth-Verbindung ist zu langsam. Die Übertragung wurde vor dem Ende abgebrochen und der Sensor behält seine alte Firmware; stelle einen Bluetooth-Proxy näher auf und versuche es erneut."
+      "message": "Flashen von {name} fehlgeschlagen: Die Bluetooth-Verbindung ist zu langsam. Die Übertragung wurde vor dem Ende abgebrochen und der Sensor behält seine alte Firmware; stelle einen Bluetooth-Proxy näher auf und versuche es erneut. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_unverified": {
       "message": "Das Flashen von {name} endete ohne klares Ergebnis: Die Firmware wurde möglicherweise übernommen, möglicherweise nicht. Die Version wird in Kürze erneut gelesen; die Meldung „Flash wurde möglicherweise nicht übernommen“ zeigt das Ergebnis."
@@ -370,15 +383,15 @@
     },
     "flash_failed_timeout": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
-      "description": "Der Sensor hat beim letzten Firmware-Vorgang nicht rechtzeitig geantwortet. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+      "description": "Der Sensor hat beim letzten Firmware-Vorgang nicht rechtzeitig geantwortet. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_link_lost": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
-      "description": "Die Bluetooth-Verbindung ist bei der letzten Firmware-Übertragung abgebrochen. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+      "description": "Die Bluetooth-Verbindung ist bei der letzten Firmware-Übertragung abgebrochen. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_slow_link": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
-      "description": "Die Bluetooth-Verbindung war für die letzte Firmware-Übertragung zu langsam; sie wurde vor dem Ende abgebrochen. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+      "description": "Die Bluetooth-Verbindung war für die letzte Firmware-Übertragung zu langsam; sie wurde vor dem Ende abgebrochen. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_unverified": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
@@ -386,7 +399,7 @@
     },
     "flash_failed_connect": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
-      "description": "Home Assistant konnte sich für den letzten Firmware-Vorgang nicht mit dem Sensor verbinden, es wurde also nichts gesendet und der Sensor behält seine alte Firmware. pvvx-Sensoren sind nur zeitweise verbindbar; prüfe, ob ein Bluetooth-Proxy den Sensor hört, und versuche es erneut. Die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+      "description": "Home Assistant konnte sich für den letzten Firmware-Vorgang nicht mit dem Sensor verbinden, es wurde also nichts gesendet und der Sensor behält seine alte Firmware. pvvx-Sensoren sind nur zeitweise verbindbar; prüfe, ob ein Bluetooth-Proxy den Sensor hört, und versuche es erneut. Die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_download": {
       "title": "{name}: Firmware-Update fehlgeschlagen",

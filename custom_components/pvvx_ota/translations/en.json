@@ -6,6 +6,9 @@
         "description": "Choose a pvvx sensor to update.",
         "data": {
           "address": "Device"
+        },
+        "data_description": {
+          "address": "The sensor to add. Only sensors currently in range are listed."
         }
       },
       "bluetooth_confirm": {
@@ -16,6 +19,9 @@
         "description": "{name} has a PIN and no proxy has paired with it yet. Enter the PIN: Home Assistant hands it to a Bluetooth proxy that offers the pairing action (the proxy pairs with the sensor and keeps the bond). This takes about 30 to 40 seconds. The PIN is stored in this entry so that pairing can be repeated if the proxy loses the bond.",
         "data": {
           "pin": "PIN (1 to 999999)"
+        },
+        "data_description": {
+          "pin": "The PIN set on the sensor (1 to 999999). Home Assistant gives it to the proxy, which pairs with the sensor."
         }
       },
       "reauth_confirm": {
@@ -23,6 +29,9 @@
         "description": "{name} refuses the link and no PIN is stored for it (or the stored one no longer works), so its pairing with the Bluetooth proxy was lost. Enter the PIN: Home Assistant hands it to a proxy that offers the pairing action, which pairs with the sensor again. This takes about 30 to 40 seconds.",
         "data": {
           "pin": "PIN (1 to 999999)"
+        },
+        "data_description": {
+          "pin": "The PIN set on the sensor (1 to 999999). It is stored in this entry again and used to pair the sensor with a proxy."
         }
       },
       "reconfigure": {
@@ -30,6 +39,9 @@
         "description": "Pair {name} with its PIN through a proxy that offers the pairing action, and store the PIN so that Home Assistant can pair it again by itself if the proxy loses the pairing. Use this to store the PIN, to pair a sensor that got its PIN after it was added, or to move the pairing to another proxy. This takes about 30 to 40 seconds.",
         "data": {
           "pin": "PIN (1 to 999999)"
+        },
+        "data_description": {
+          "pin": "The PIN set on the sensor (1 to 999999). It is stored in this entry and used to pair the sensor with a proxy."
         }
       }
     },
@@ -42,7 +54,8 @@
       "reauth_successful": "The PIN was stored and the sensor is paired again.",
       "reconfigure_successful": "The PIN was stored and the sensor is paired.",
       "no_pairing_proxy": "No proxy that hears this sensor offers the pairing action. Add the pairing package to a proxy (see docs/pin-sensors.md in the integration repository) and try again.",
-      "no_pin": "This sensor has no PIN; nothing to do here."
+      "no_pin": "This sensor has no PIN; nothing to do here.",
+      "already_in_progress": "Setup of this device is already in progress."
     },
     "error": {
       "firmware_busy": "A firmware operation (a flash or Update all) is running on another sensor. Try again when it is done.",
@@ -69,7 +82,7 @@
         },
         "force": {
           "name": "Force",
-          "description": "Flash even if the battery voltage is below 2.5 V (or unknown low)."
+          "description": "Flash even if the battery voltage is below the limit set in the options (default 2.5 V). Without a known voltage the flash is not refused anyway."
         },
         "skip_board_check": {
           "name": "Skip board check",
@@ -83,7 +96,7 @@
       "fields": {
         "force": {
           "name": "Force",
-          "description": "Flash even if the battery voltage is below 2.5 V (or unknown low)."
+          "description": "Flash even if the battery voltage is below the limit set in the options (default 2.5 V). Without a known voltage the flash is not refused anyway."
         },
         "version": {
           "name": "Version",
@@ -195,13 +208,13 @@
       "message": "Flashing {name} failed: {error}"
     },
     "flash_failed_timeout": {
-      "message": "Flashing {name} failed: the sensor did not answer in time. The sensor keeps its old firmware; try again or move a Bluetooth proxy closer."
+      "message": "Flashing {name} failed: the sensor did not answer in time. The sensor keeps its old firmware; try again or move a Bluetooth proxy closer. If several operations through the same proxy fail in a row although the signal is good, restart that proxy."
     },
     "flash_failed_link_lost": {
-      "message": "Flashing {name} failed: the Bluetooth link was lost during the transfer. The sensor keeps its old firmware; try again or move a Bluetooth proxy closer."
+      "message": "Flashing {name} failed: the Bluetooth link was lost during the transfer. The sensor keeps its old firmware; try again or move a Bluetooth proxy closer. If several operations through the same proxy fail in a row although the signal is good, restart that proxy."
     },
     "flash_failed_slow_link": {
-      "message": "Flashing {name} failed: the Bluetooth link is too slow. The transfer was stopped before the end and the sensor keeps its old firmware; move a Bluetooth proxy closer and try again."
+      "message": "Flashing {name} failed: the Bluetooth link is too slow. The transfer was stopped before the end and the sensor keeps its old firmware; move a Bluetooth proxy closer and try again. If several operations through the same proxy fail in a row although the signal is good, restart that proxy."
     },
     "flash_failed_unverified": {
       "message": "Flashing {name} did not end with a clear result: the firmware may or may not have been applied. The version is read again shortly; the \"flash may not have been applied\" issue shows the outcome."
@@ -370,15 +383,15 @@
     },
     "flash_failed_timeout": {
       "title": "{name}: firmware update failed",
-      "description": "The sensor did not answer in time during the last firmware operation. The sensor keeps its old firmware. Move a Bluetooth proxy closer and try again; the issue clears itself after the next successful flash or once a read shows the latest firmware."
+      "description": "The sensor did not answer in time during the last firmware operation. The sensor keeps its old firmware. Move a Bluetooth proxy closer and try again; the issue clears itself after the next successful flash or once a read shows the latest firmware. If several operations through the same proxy fail in a row although the signal is good, restart that proxy."
     },
     "flash_failed_link_lost": {
       "title": "{name}: firmware update failed",
-      "description": "The Bluetooth link was lost during the last firmware transfer. The sensor keeps its old firmware. Move a Bluetooth proxy closer and try again; the issue clears itself after the next successful flash or once a read shows the latest firmware."
+      "description": "The Bluetooth link was lost during the last firmware transfer. The sensor keeps its old firmware. Move a Bluetooth proxy closer and try again; the issue clears itself after the next successful flash or once a read shows the latest firmware. If several operations through the same proxy fail in a row although the signal is good, restart that proxy."
     },
     "flash_failed_slow_link": {
       "title": "{name}: firmware update failed",
-      "description": "The Bluetooth link was too slow for the last firmware transfer, which was stopped before the end. The sensor keeps its old firmware. Move a Bluetooth proxy closer and try again; the issue clears itself after the next successful flash or once a read shows the latest firmware."
+      "description": "The Bluetooth link was too slow for the last firmware transfer, which was stopped before the end. The sensor keeps its old firmware. Move a Bluetooth proxy closer and try again; the issue clears itself after the next successful flash or once a read shows the latest firmware. If several operations through the same proxy fail in a row although the signal is good, restart that proxy."
     },
     "flash_failed_unverified": {
       "title": "{name}: firmware update failed",
@@ -386,7 +399,7 @@
     },
     "flash_failed_connect": {
       "title": "{name}: firmware update failed",
-      "description": "Home Assistant could not connect to the sensor for the last firmware operation, so nothing was sent and the sensor keeps its old firmware. pvvx sensors are connectable only part of the time; check that a Bluetooth proxy hears the sensor and try again. The issue clears itself after the next successful flash or once a read shows the latest firmware."
+      "description": "Home Assistant could not connect to the sensor for the last firmware operation, so nothing was sent and the sensor keeps its old firmware. pvvx sensors are connectable only part of the time; check that a Bluetooth proxy hears the sensor and try again. The issue clears itself after the next successful flash or once a read shows the latest firmware. If several operations through the same proxy fail in a row although the signal is good, restart that proxy."
     },
     "flash_failed_download": {
       "title": "{name}: firmware update failed",

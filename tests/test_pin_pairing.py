@@ -1483,3 +1483,53 @@ def test_the_package_version_in_the_yaml_matches_the_constant():
     match = re.search(r"""lambda:\s*'return \{"(\d+)(?:\.\d+)?"\};'""", text)
     assert match is not None, "the version lambda of pvvx_pin_pairing.yaml was not found"
     assert int(match[1]) == PAIRING_PACKAGE_VERSION
+
+
+# -- a flow that ends without an entry forgets the bond it created ----------------------------------------------
+
+
+async def test_a_closed_pin_dialog_after_a_pairing_forgets_the_bond(hass: HomeAssistant, enable_bluetooth):
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+    ctx, _ = connections(refused(), refused())
+    with (
+        ctx,
+        patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
+        patch("custom_components.pvvx_ota.config_flow.async_pair", AsyncMock()),
+        patch("custom_components.pvvx_ota.config_flow.async_forget_bond_later") as forget,
+    ):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+        r = await submit(hass, r["flow_id"], 111111)
+        assert r["type"] is FlowResultType.FORM and r["errors"] == {"base": "pin_wrong"}
+        forget.assert_not_called()  # the dialog is still open: the user may retry
+        hass.config_entries.flow.async_abort(r["flow_id"])
+    forget.assert_called_once_with(hass, MAC, PROXY)
+
+
+async def test_a_closed_pin_dialog_without_a_pairing_forgets_nothing(hass: HomeAssistant, enable_bluetooth):
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+    ctx, _ = connections(refused())
+    with (
+        ctx,
+        patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
+        patch("custom_components.pvvx_ota.config_flow.async_forget_bond_later") as forget,
+    ):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+        assert r["step_id"] == "pin"
+        hass.config_entries.flow.async_abort(r["flow_id"])
+    forget.assert_not_called()
+
+
+async def test_a_flow_that_creates_the_entry_keeps_its_bond(hass: HomeAssistant, enable_bluetooth):
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+    ctx, _ = connections(refused(), Linked(cfg=SAMPLE))
+    with (
+        ctx,
+        patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
+        patch("custom_components.pvvx_ota.config_flow.async_pair", AsyncMock()),
+        patch("custom_components.pvvx_ota.config_flow.async_forget_bond_later") as forget,
+        patch("custom_components.pvvx_ota.async_setup_entry", return_value=True),
+    ):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+        r = await submit(hass, r["flow_id"], SECRET_PIN)
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    forget.assert_not_called()

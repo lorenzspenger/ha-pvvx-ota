@@ -162,3 +162,39 @@ def test_no_issue_text_has_both_a_description_and_a_fix_flow():
         issues = json.loads((PKG / path).read_text(encoding="utf-8"))["issues"]
         both = [key for key, text in issues.items() if "description" in text and "fix_flow" in text]
         assert not both, (path, both)
+
+
+def _leaves(node, prefix=""):
+    """Every text of a nested translation dict: path -> string."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield from _leaves(value, f"{prefix}.{key}" if prefix else key)
+    else:
+        yield prefix, node
+
+
+def test_config_options_issue_entity_and_service_texts_are_complete_in_en_and_de():
+    """Every key of strings.json exists in en and de (and the other way round) with the same placeholders, for the config flow,
+    the options flow, the repair issues, the entities and the services. strings.json is identical to en.json."""
+    strings = json.loads((PKG / "strings.json").read_text(encoding="utf-8"))
+    en = json.loads((PKG / "translations/en.json").read_text(encoding="utf-8"))
+    de = json.loads((PKG / "translations/de.json").read_text(encoding="utf-8"))
+    assert strings == en
+    for section in ("config", "options", "issues", "entity", "services"):
+        assert section in en and section in de, section
+        en_texts, de_texts = dict(_leaves(en[section], section)), dict(_leaves(de[section], section))
+        assert set(en_texts) == set(de_texts), set(en_texts) ^ set(de_texts)
+        for path, text in en_texts.items():
+            assert text and de_texts[path], path
+            assert set(re.findall(r"{(\w+)}", text)) == set(re.findall(r"{(\w+)}", de_texts[path])), path
+
+
+def test_config_flow_has_its_abort_texts_and_field_descriptions():
+    for path in ("strings.json", "translations/en.json", "translations/de.json"):
+        config = json.loads((PKG / path).read_text(encoding="utf-8"))["config"]
+        assert {"already_configured", "already_in_progress", "no_devices_found", "not_pvvx"} <= set(config["abort"]), (
+            path
+        )
+        for step in ("user", "pin", "reauth_confirm", "reconfigure"):
+            fields = config["step"][step]["data"]
+            assert set(config["step"][step]["data_description"]) == set(fields), (path, step)

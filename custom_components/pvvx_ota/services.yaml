@@ -47,6 +47,7 @@ set_encryption:
       required: false
       selector:
         text:
+          type: password
     keep_key:
       required: false
       default: false

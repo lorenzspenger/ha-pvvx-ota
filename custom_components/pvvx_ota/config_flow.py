@@ -49,7 +49,7 @@ from .const import (
 )
 from .device import async_connected, connected_source
 from .ota import NotPvvxError, OtaError, PairingRequiredError, ProbeLinkError, read_cfg
-from .pairing import PairConnectError, async_pair, pairing_proxies
+from .pairing import PairConnectError, async_forget_bond_later, async_pair, pairing_proxies
 from .registry import find_devices
 from .shared import get_shared
 
@@ -139,6 +139,17 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         self._pair_task: asyncio.Task[PairOutcome] | None = None  # the running pairing (progress step)
         self._pair_pin = 0  # the PIN of that pairing, kept for the entry; never logged
         self._pin_target: tuple[str, str] | None = None  # (address, name) of the sensor the PIN step is for
+        self._created_bonds: set[tuple[str, str]] = (
+            set()
+        )  # (address, proxy source) paired in this flow, no entry has them yet
+
+    @callback
+    def async_remove(self) -> None:
+        """The flow ended. A pairing that no entry took over (the dialog was closed after a pairing, or the verification failed)
+        leaves a bond on the proxy for a sensor without an entry: ask the proxy to forget it."""
+        for address, source in self._created_bonds:
+            async_forget_bond_later(self.hass, address, source)
+        self._created_bonds.clear()
 
     async def async_step_bluetooth(self, discovery_info: BluetoothServiceInfoBleak) -> ConfigFlowResult:
         """Discovered through the manifest matchers."""
@@ -296,6 +307,7 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
             require_free_lock(self.hass)
             async with get_shared(self.hass).lock:
                 pair_result = await async_pair(self.hass, proxy, address, pin)
+                self._created_bonds.add((address, proxy.source))  # the proxy has paired: a bond may exist now
                 async with async_connected(
                     self.hass, address, name, encrypt=True, bonded_scanner=proxy.source
                 ) as client:
@@ -377,6 +389,7 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         if outcome.ok is None:
             return self._failed_form("pin", address, name, outcome)
         ver, hw, source = outcome.ok
+        self._created_bonds.clear()  # the entry takes the bond over
         self._pairing_ok(address)
         return self.async_create_entry(
             title=name,
@@ -454,6 +467,7 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         if outcome.ok is None:
             return self._failed_form(step_id, address, entry.title, outcome)
         ver, hw, source = outcome.ok
+        self._created_bonds.clear()  # the entry takes the bond over
         self._pairing_ok(address)
         for key in ("pin_set", "pin_bond_lost", "pin_proxy_missing"):
             ir.async_delete_issue(self.hass, DOMAIN, f"{key}_{entry.entry_id}")
