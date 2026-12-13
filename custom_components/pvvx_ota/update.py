@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -17,8 +17,8 @@ from homeassistant.components.update import (
     UpdateEntity,
     UpdateEntityFeature,
 )
-from homeassistant.const import CONF_ADDRESS, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant, SupportsResponse, callback
+from homeassistant.const import CONF_ADDRESS, EVENT_HOMEASSISTANT_STOP, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Event, HomeAssistant, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -47,6 +47,7 @@ from .const import (
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
     FIRST_READ_STAGGER,
+    HA_STOP_WAIT,
     MIN_BATTERY_V,
     POLL_CHOICES,
     POST_FLASH_ATTEMPTS,
@@ -217,6 +218,9 @@ class PvvxUpdateEntity(UpdateEntity):
         self._catalog: Catalog | None = None
         self._catalog_error: str | None = None
         self._queued_task: asyncio.Task[None] | None = None  # set while this entity waits in the firmware queue
+        self._own_session: FlashSession | None = None  # the session of the flash this entity runs now
+        self._flash_task: asyncio.Task[Any] | None = None  # the task that runs a flash, from the queue to its end
+        self._work: set[asyncio.Task[Any]] = set()  # background work of this entity that Home Assistant's stop cancels
         self._cancel_device_poll: Callable[[], None] | None = None
         self._poll_seconds_set: int | None = -1  # the interval the timer runs with (-1: none scheduled yet)
 
@@ -224,12 +228,13 @@ class PvvxUpdateEntity(UpdateEntity):
         """Re-link when the BTHome device appears or disappears."""
         await super().async_added_to_hass()
         self.async_on_remove(self.hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._registry_event))
+        self.async_on_remove(self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._async_ha_stopping))
         self.async_on_remove(self._store_cfg.async_add_listener(self._cfg_changed))
         self.async_on_remove(self._entry.add_update_listener(self._entry_updated))
         self._store_cfg.flash_latest = self.async_flash_latest  # the "Reflash firmware" button reuses this path
         self._store_cfg.async_notify()  # the button may have been added before this entity: refresh its availability
         self.async_on_remove(lambda: setattr(self._store_cfg, "flash_latest", None))
-        self._entry.async_create_task(self.hass, self._async_first_update(), "pvvx_ota first read")
+        self._spawn(self._async_first_update(), "pvvx_ota first read")
         self.async_on_remove(
             async_track_time_interval(self.hass, self._catalog_poll_due, timedelta(seconds=CATALOG_POLL_INTERVAL))
         )
@@ -263,7 +268,7 @@ class PvvxUpdateEntity(UpdateEntity):
 
     @callback
     def _catalog_retry_due(self, attempt: int) -> None:
-        self._entry.async_create_task(self.hass, self._async_catalog_retry(attempt), "pvvx_ota catalog retry")
+        self._spawn(self._async_catalog_retry(attempt), "pvvx_ota catalog retry")
 
     async def _async_catalog_retry(self, attempt: int) -> None:
         shared = get_shared(self.hass)
@@ -287,6 +292,39 @@ class PvvxUpdateEntity(UpdateEntity):
         if self._poll_seconds() != self._poll_seconds_set:
             self._schedule_device_poll()
         self.async_write_ha_state()
+
+    def _spawn(self, coro: Coroutine[Any, Any, None], name: str, background: bool = False) -> None:
+        """Start work of this entity as a task of the entry; Home Assistant's stop cancels it (``_async_ha_stopping``)."""
+        create = self._entry.async_create_background_task if background else self._entry.async_create_task
+        task = create(self.hass, coro, name)
+        self._work.add(task)
+        task.add_done_callback(self._work.discard)
+
+    async def _async_ha_stopping(self, _event: Event) -> None:
+        """Home Assistant is stopping (it does not unload entries): cancel what runs, promptly, so that the shutdown does not
+        wait for it. Before the end marker a transfer is stopped like on unload (the sensor keeps its old firmware); after it
+        nothing new is started and the persisted check marker resumes at the next start. Queued flashes are dropped."""
+        self._stop_device_poll()
+        self._store_cfg.async_stop()  # a waiting batch and the first read
+        for task in list(self._work):
+            task.cancel()
+        waiting = [t for t in (self._queued_task,) if t is not None and t is not self._flash_task]
+        for task in waiting:
+            task.cancel()
+        session = self._store_cfg.session
+        if session is not None:
+            session.detach()  # a waiting check stops: the marker resumes it
+            if session.verify_task is not None:
+                session.verify_task.cancel()
+        flash_task = self._flash_task
+        if flash_task is not None and not flash_task.done():
+            if session is not None and session.transferring and not session.end_marker_sent:
+                session.stop_requested = True  # the clean stop of an unload: the sensor keeps its old firmware
+            flash_task.cancel()
+            waiting.append(flash_task)
+        waiting += [t for t in self._work if not t.done()]
+        if waiting:
+            await asyncio.wait(waiting, timeout=HA_STOP_WAIT)
 
     # -- timers ----------------------------------------------------------
     def _poll_seconds(self) -> int | None:
@@ -313,7 +351,7 @@ class PvvxUpdateEntity(UpdateEntity):
 
     @callback
     def _device_poll_due(self, _now: Any) -> None:
-        self._entry.async_create_background_task(self.hass, self._async_poll_device_and_write(), "pvvx_ota device poll")
+        self._spawn(self._async_poll_device_and_write(), "pvvx_ota device poll", background=True)
 
     async def _async_poll_device_and_write(self) -> None:
         await self._async_poll_device()
@@ -321,7 +359,7 @@ class PvvxUpdateEntity(UpdateEntity):
 
     @callback
     def _catalog_poll_due(self, _now: Any) -> None:
-        self._entry.async_create_task(self.hass, self._async_refresh_catalog_and_write(), "pvvx_ota catalog refresh")
+        self._spawn(self._async_refresh_catalog_and_write(), "pvvx_ota catalog refresh")
 
     async def _async_refresh_catalog_and_write(self) -> None:
         await self._async_refresh_catalog()
@@ -587,9 +625,14 @@ class PvvxUpdateEntity(UpdateEntity):
     async def _async_read_device(self) -> None:
         shared = get_shared(self.hass)
         try:
-            async with shared.lock, async_connected(self.hass, self._address, self._name) as client:
-                raw = await read_cfg_raw(client)
-                await self._store_cfg.auto_clock(client, raw)  # in this connection anyway; never fatal
+            async with shared.lock:
+                if (
+                    self.hass.is_stopping
+                ):  # waited for the lock while Home Assistant began to stop: no new Bluetooth work
+                    raise ha_error("ha_stopping", name=self._name)
+                async with async_connected(self.hass, self._address, self._name) as client:
+                    raw = await read_cfg_raw(client)
+                    await self._store_cfg.auto_clock(client, raw)  # in this connection anyway; never fatal
         except PairingRequiredError as err:
             self._store_cfg.pairing_lost(err)
             raise ota_error(self._name, err) from err
@@ -642,11 +685,18 @@ class PvvxUpdateEntity(UpdateEntity):
             self._store_cfg.clear_carry()  # nothing crossed the boundary: coefficients kept for it are not needed
             return
         self._store_cfg.flash_succeeded()
-        self._entry.async_create_task(self.hass, self._async_after_settled(session), "pvvx_ota after-flash work")
+        self._spawn(self._async_after_settled(session), "pvvx_ota after-flash work")
 
     async def _async_after_settled(self, session: FlashSession | None) -> None:
         try:
             await self._async_after_flash_guarded()  # uses the key the session still carries, if any
+        except asyncio.CancelledError:
+            if session is not None and self.hass.is_stopping:
+                # Home Assistant stops: the settling read already dropped the marker, so put it back and the next start's
+                # first read settles it again and runs the work
+                session.state = "unconfirmed"
+                session.write_marker()
+            raise
         except HomeAssistantError as err:
             _LOGGER.warning("%s: the work after the flash failed: %s", self._name, err)
         finally:
@@ -892,6 +942,9 @@ class PvvxUpdateEntity(UpdateEntity):
                         waiting.async_write_ha_state()
         else:
             await shared.lock.acquire()
+        if self.hass.is_stopping:  # a flash that waited while Home Assistant began to stop does not start
+            shared.lock.release()
+            raise ha_error("ha_stopping", name=self._name)
         try:
             yield
         finally:
@@ -962,6 +1015,28 @@ class PvvxUpdateEntity(UpdateEntity):
         skip_board_check: bool = False,
         wanted: int | None = None,
     ) -> None:
+        self._flash_task = asyncio.current_task()
+        self._own_session = None
+        try:
+            await self._async_flash_run(local, filename, force, skip_board_check, wanted)
+        except asyncio.CancelledError:
+            session = self._own_session  # this flash's own, not an earlier unconfirmed one that is still pending
+            if self.hass.is_stopping and not (session is not None and session.end_marker_sent):
+                # queued, waiting for the reboot, downloading or connecting when Home Assistant stops: nothing was sent
+                asyncio.current_task().uncancel()  # type: ignore[union-attr]
+                raise ha_error("ha_stopping", name=self._name) from None
+            raise
+        finally:
+            self._flash_task = None
+
+    async def _async_flash_run(
+        self,
+        local: bytes | None,
+        filename: str | None,
+        force: bool,
+        skip_board_check: bool,
+        wanted: int | None,
+    ) -> None:
         shared = get_shared(self.hass)
         assert shared.source is not None
         self._refuse_while_checking()
@@ -1001,7 +1076,7 @@ class PvvxUpdateEntity(UpdateEntity):
                     self._store_cfg.set_raw(raw)
                     await self._store_cfg.auto_clock(client, raw)  # never fatal
                     # snapshot (a flash can reset settings), then the session
-                    session = self._store_cfg.begin_flash(inherit=inherit)
+                    session = self._own_session = self._store_cfg.begin_flash(inherit=inherit)
                     plan: Target | None = None
                     if local is None and wanted is None:
                         assert catalog is not None
@@ -1123,9 +1198,15 @@ class PvvxUpdateEntity(UpdateEntity):
                 if session is not None and session.stop_requested:
                     # the entry is being unloaded before the end marker: the sensor keeps its old firmware
                     asyncio.current_task().uncancel()  # type: ignore[union-attr]
-                    text = "the integration was unloaded before the end marker; the sensor keeps its old firmware"
+                    stopping = self.hass.is_stopping
+                    text = (
+                        f"{'Home Assistant stopped' if stopping else 'the integration was unloaded'} before the end "
+                        "marker; the sensor keeps its old firmware"
+                    )
                     record["result"] = f"cancelled: {text}"
                     _LOGGER.warning("%s: flash cancelled: %s", self._name, text)
+                    if stopping:
+                        raise ha_error("ha_stopping", name=self._name) from None
                     raise flash_error(self._name, "unloaded", text) from None
                 if session is not None and session.end_marker_sent:
                     # cancelled after the end marker (shutdown): the image may have been applied, the next setup checks

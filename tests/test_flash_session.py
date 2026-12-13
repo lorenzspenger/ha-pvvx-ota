@@ -1,14 +1,14 @@
 """The flash session: unload or removal while a flash runs, and per-sensor flash state."""
 
 import asyncio
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.pvvx_ota import config as cfg
-from custom_components.pvvx_ota import get_shared
+from custom_components.pvvx_ota import get_shared, ota
 from custom_components.pvvx_ota.const import CONF_VERIFY_PENDING, DOMAIN
 from custom_components.pvvx_ota.flash_session import FlashSession
 
@@ -218,11 +218,20 @@ def test_the_session_never_shows_its_key():
 
 # -- Home Assistant itself stops while a flash runs -------------------------------------------------------------
 
+NON_CRITICAL = "should cancel non-critical tasks"
 
-async def test_ha_stopping_during_the_transfer_cancels_it_and_keeps_the_old_firmware(
-    hass: HomeAssistant, enable_bluetooth
+
+async def stop_ha(hass: HomeAssistant) -> float:
+    """Stop Home Assistant (the stop event, then the stages) and say how long it took."""
+    start = asyncio.get_running_loop().time()
+    await hass.async_stop(force=True)
+    return asyncio.get_running_loop().time() - start
+
+
+async def test_ha_stopping_during_the_transfer_stops_it_cleanly_and_keeps_the_old_firmware(
+    hass: HomeAssistant, enable_bluetooth, caplog
 ):
-    """Shutdown does not unload entries: it cancels what still runs. Before the end marker nothing is left to check."""
+    """The stop event cancels the transfer like an unload does: no end marker, the old firmware stays, nothing to check."""
     gate = asyncio.Event()
     entries, log, ctx = await setup_two(hass, gate)
     try:
@@ -230,24 +239,33 @@ async def test_ha_stopping_during_the_transfer_cancels_it_and_keeps_the_old_firm
         install = start_install(hass, "update.sensor_a")
         await wait_for(lambda: "A:started" in log)
         assert entry.data[CONF_VERIFY_PENDING]["expected"] == 0x59
+        session = entry.runtime_data.session
 
-        await hass.async_stop(force=True)
+        assert await stop_ha(hass) < 5  # bounded: the gate is never released
         await asyncio.gather(install, return_exceptions=True)
 
-        assert install.cancelled() and "A" not in log  # nothing but the start went over: no data, no end marker
+        assert install.exception().translation_key == "ha_stopping"  # the clean stop, not a bare cancel
+        assert session.stop_requested and "A" not in log  # nothing but the start went over: no data, no end marker
         assert not get_shared(hass).lock.locked() and get_shared(hass).flashing_address is None
         assert entry.runtime_data.session is None
         assert CONF_VERIFY_PENDING not in entry.data  # the old firmware is still on the sensor: nothing to check
         assert ir.async_get(hass).async_get_issue(DOMAIN, f"flash_failed_{MAC_A}") is None
+        assert entry.runtime_data.last_flash["result"].startswith("cancelled")
+        assert NON_CRITICAL not in caplog.text
+        # the next start finds a consistent entry
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.runtime_data.session is None and CONF_VERIFY_PENDING not in entry.data
     finally:
         gate.set()
         [c.stop() for c in ctx]
 
 
-async def test_ha_stopping_after_the_end_marker_keeps_the_marker_for_the_next_start(
-    hass: HomeAssistant, enable_bluetooth
+async def test_ha_stopping_after_the_end_marker_keeps_the_marker_and_the_next_start_resumes(
+    hass: HomeAssistant, enable_bluetooth, caplog
 ):
-    """The image may be applied by now: the check marker stays (unverified) and the next setup resumes the check."""
+    """The image may be applied by now: no new Bluetooth work, the marker stays (unverified) and the next setup resumes."""
     entries, log, ctx = await setup_two(hass, None)
     release, patcher = hold_after_end_marker()
     try:
@@ -257,13 +275,176 @@ async def test_ha_stopping_after_the_end_marker_keeps_the_marker_for_the_next_st
             await wait_for(
                 lambda: entry.runtime_data.session is not None and entry.runtime_data.session.end_marker_sent
             )
-            await hass.async_stop(force=True)
+            assert await stop_ha(hass) < 5
             await asyncio.gather(install, return_exceptions=True)
         assert install.cancelled()
         assert not get_shared(hass).lock.locked() and get_shared(hass).flashing_address is None
         marker = entry.data[CONF_VERIFY_PENDING]
         assert marker["expected"] == 0x59 and marker["unverified"] is True
         assert ir.async_get(hass).async_get_issue(DOMAIN, f"flash_failed_{MAC_A}") is None  # not a failure: undecided
+        assert NON_CRITICAL not in caplog.text
+
+        resumed, timer = capture_timers()  # the next start resumes the check from the marker
+        with timer:
+            assert await hass.config_entries.async_unload(entry.entry_id)
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+        assert len(resumed) == 1 and entry.runtime_data.session.expected == 0x59
+        await run_resumed(hass, entry, resumed)
+        assert CONF_VERIFY_PENDING not in entry.data
     finally:
         release.set()
+        [c.stop() for c in ctx]
+
+
+async def test_ha_stopping_drops_a_queued_flash_and_the_one_running(hass: HomeAssistant, enable_bluetooth, caplog):
+    gate = asyncio.Event()
+    entries, log, ctx = await setup_two(hass, gate)
+    try:
+        first = start_install(hass, "update.sensor_a")
+        await wait_for(lambda: "A:started" in log)
+        queued = start_install(hass, "update.sensor_b")
+        await wait_for(lambda: len(get_shared(hass).waiting) == 1)
+
+        assert await stop_ha(hass) < 5
+        await asyncio.gather(first, queued, return_exceptions=True)
+
+        assert queued.exception().translation_key == "ha_stopping"  # a clear refusal, not a bare cancel
+        assert "B:started" not in log and "B" not in log  # the queued flash never ran
+        assert not get_shared(hass).waiting and not get_shared(hass).lock.locked()
+        assert CONF_VERIFY_PENDING not in entries["B"].data and entries["B"].runtime_data.session is None
+        assert NON_CRITICAL not in caplog.text
+    finally:
+        gate.set()
+        [c.stop() for c in ctx]
+
+
+async def test_a_flash_that_gets_the_lock_while_ha_stops_does_not_start(hass: HomeAssistant, enable_bluetooth):
+    entries, log, ctx = await setup_two(hass, None)
+    try:
+        shared = get_shared(hass)
+        await shared.lock.acquire()
+        install = start_install(hass, "update.sensor_b")
+        await wait_for(lambda: len(shared.waiting) == 1)
+        hass.set_state(CoreState.stopping)
+        shared.lock.release()
+        await asyncio.gather(install, return_exceptions=True)
+        hass.set_state(CoreState.running)
+        assert install.exception().translation_key == "ha_stopping"
+        assert "B" not in log and not shared.lock.locked()
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_ha_stopping_cancels_the_background_work_and_a_waiting_batch(hass: HomeAssistant, enable_bluetooth):
+    """A device poll and the batch flush are cancelled by the stop event, not left to the shutdown."""
+    entries, log, ctx = await setup_two(hass, None)
+    try:
+        entry = entries["A"]
+        store = entry.runtime_data
+        entity = hass.data["entity_components"]["update"].get_entity("update.sensor_a")
+        started = asyncio.Event()
+
+        async def slow() -> None:
+            started.set()
+            await asyncio.sleep(3600)
+
+        entity._spawn(slow(), "pvvx_ota test work", background=True)
+        flush = hass.async_create_task(slow())
+        store._flush = flush
+        await started.wait()
+        assert entity._work
+
+        await stop_ha(hass)
+        assert flush.cancelled() and not entity._work
+        assert store._closed and entity._cancel_device_poll is None
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_ha_stopping_during_the_after_flash_work_puts_the_marker_back(hass: HomeAssistant, enable_bluetooth):
+    """The settling read dropped the unconfirmed marker; a stop that cancels the work leaves it for the next start."""
+    entries, log, ctx = await setup_two(hass, None)
+    try:
+        entry = entries["A"]
+        store = entry.runtime_data
+        entity = hass.data["entity_components"]["update"].get_entity("update.sensor_a")
+        session = store.open_session(0x58, False)
+        session.state = "settling"
+        assert CONF_VERIFY_PENDING not in entry.data
+        started = asyncio.Event()
+
+        async def slow() -> None:
+            started.set()
+            await asyncio.sleep(3600)
+
+        with patch.object(entity, "_async_after_flash_guarded", slow):
+            entity._spawn(entity._async_after_settled(session), "pvvx_ota after-flash work")
+            await started.wait()
+            await stop_ha(hass)
+        assert entry.data[CONF_VERIFY_PENDING]["state"] == "unconfirmed"
+        assert entry.data[CONF_VERIFY_PENDING]["expected"] == 0x58
+
+        # the next start: the first successful read settles the unconfirmed flash and runs the after-flash work again
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        entity = hass.data["entity_components"]["update"].get_entity("update.sensor_a")
+        with patch("custom_components.pvvx_ota.store.ConfigStore.async_after_flash", AsyncMock()) as work:
+            await entity._async_read_device()
+            await hass.async_block_till_done()
+        work.assert_awaited_once()
+        assert CONF_VERIFY_PENDING not in entry.data
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_ha_stopping_at_the_last_status_read_writes_no_end_marker(hass: HomeAssistant, enable_bluetooth):
+    """The status read right before the end marker is the last chance: a stop there keeps the old firmware."""
+    entries, log, ctx = await setup_two(hass, None)
+    reached = asyncio.Event()
+    never = asyncio.Event()
+    real_status = ota._status
+
+    async def status(client, wt, where):
+        if where.startswith("after the last block"):
+            reached.set()
+            await never.wait()
+        await real_status(client, wt, where)
+
+    try:
+        entry = entries["A"]
+        with patch("custom_components.pvvx_ota.ota._status", status):
+            install = start_install(hass, "update.sensor_a")
+            await asyncio.wait_for(reached.wait(), 10)
+            session = entry.runtime_data.session
+            assert session.transferring and not session.end_marker_sent
+            assert await stop_ha(hass) < 5
+            await asyncio.gather(install, return_exceptions=True)
+        assert install.exception().translation_key == "ha_stopping"
+        assert not session.end_marker_sent and not get_shared(hass).lock.locked()
+        assert CONF_VERIFY_PENDING not in entry.data and entry.runtime_data.session is None
+        assert ir.async_get(hass).async_get_issue(DOMAIN, f"flash_failed_{MAC_A}") is None
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_a_queued_flash_gets_ha_stopping_while_an_earlier_unconfirmed_session_is_pending(
+    hass: HomeAssistant, enable_bluetooth
+):
+    """The end-marker check looks at the cancelled flash's own session, not at an earlier one with its end marker sent."""
+    gate = asyncio.Event()
+    entries, log, ctx = await setup_two(hass, gate)
+    try:
+        earlier = entries["B"].runtime_data.open_session(0x59, False)  # an earlier flash of B, unconfirmed
+        earlier.end_marker_sent, earlier.state = True, "unconfirmed"
+        first = start_install(hass, "update.sensor_a")
+        await wait_for(lambda: "A:started" in log)
+        queued = start_install(hass, "update.sensor_b")
+        await wait_for(lambda: len(get_shared(hass).waiting) == 1)
+        await stop_ha(hass)
+        await asyncio.gather(first, queued, return_exceptions=True)
+        assert queued.exception().translation_key == "ha_stopping"
+    finally:
+        gate.set()
         [c.stop() for c in ctx]
