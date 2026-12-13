@@ -47,6 +47,7 @@
     "error": {
       "firmware_busy": "A firmware operation (a flash or Update all) is running on another sensor. Try again when it is done.",
       "cannot_connect": "Could not connect to the sensor (the connection did not complete within about 25 seconds). pvvx sensors are connectable only part of the time; a weak signal or a busy proxy also causes this. Wait a minute and try again. If it keeps failing and the sensor has a PIN, remove the PIN and add it again.",
+      "no_reply": "Could not reach the sensor. Move it closer to a proxy and try again.",
       "unexpected": "Unexpected error: {error}. See the Home Assistant log (pvvx_ota) for the traceback.",
       "pin_wrong": "The proxy paired with the PIN, but {name} still refuses the connection. This is a problem on the sensor, usually an old pairing entry or old firmware. Fix it once with TelinkMiFlasher ({flasher_url}) near the sensor: 1) connect and update the firmware to the latest version, 2) set the PIN to 0 and save, then set your PIN again (this clears the sensor's pairing memory), 3) add the sensor here again.",
       "no_pairing_proxy": "No proxy that hears this sensor offers the pairing action any more. See docs/pin-sensors.md in the integration repository.",
@@ -168,6 +169,9 @@
     },
     "not_pvvx": {
       "message": "{name}: this device did not answer like pvvx custom firmware."
+    },
+    "sensor_no_reply": {
+      "message": "{name}: the sensor did not answer (weak or dropped Bluetooth link). Move it closer to a proxy and try again."
     },
     "unrecognised_reply": {
       "message": "{name}: the reply to the version request was not recognised. Is this pvvx custom firmware?"

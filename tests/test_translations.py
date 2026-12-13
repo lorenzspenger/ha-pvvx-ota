@@ -147,6 +147,10 @@ def test_common_ota_errors_have_a_text_of_their_own():
     for cls, key in expected.items():
         err = ota_error("ATC", cls("English detail"))
         assert err.translation_key == key and err.translation_placeholders == {"name": "ATC"}
+    from custom_components.pvvx_ota.ota import ProbeLinkError
+
+    probe = ota_error("ATC", ProbeLinkError("no answer"))
+    assert probe.translation_key == "sensor_no_reply" and probe.translation_placeholders == {"name": "ATC"}
     other = ota_error("ATC", OtaDeviceError("status 3"))
     assert other.translation_key == "sensor_error" and other.translation_placeholders["error"] == "status 3"
 

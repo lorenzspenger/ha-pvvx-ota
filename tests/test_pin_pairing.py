@@ -29,7 +29,7 @@ from custom_components.pvvx_ota.const import (
     PAIRING_PACKAGE_VERSION,
 )
 from custom_components.pvvx_ota.diagnostics import async_get_config_entry_diagnostics
-from custom_components.pvvx_ota.ota import NotPvvxError, PairingRequiredError
+from custom_components.pvvx_ota.ota import NotPvvxError, PairingRequiredError, ProbeLinkError
 
 from .fake_gatt import FakeClient
 from .test_config import MAC, SAMPLE, fast_batch, patch_catalog, setup_cfg_entry  # noqa: F401
@@ -1340,6 +1340,23 @@ async def test_flow_aborts_when_the_sensor_is_not_pvvx_after_pairing(hass: HomeA
         assert r["step_id"] == "pin"
         r = await submit(hass, r["flow_id"], SECRET_PIN)
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "not_pvvx"
+
+
+async def test_flow_link_error_after_pairing_is_a_retryable_form_error(hass: HomeAssistant, enable_bluetooth):
+    """A dropped link (not silence on a live link) while verifying after pairing is a link problem: retry on the PIN form."""
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+    ctx, _ = connections(refused(), Linked(cfg=SAMPLE))
+    reads = [PairingRequiredError("pin"), ProbeLinkError("link dropped")]
+    with (
+        ctx,
+        patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
+        patch("custom_components.pvvx_ota.config_flow.async_pair", AsyncMock()),
+        patch("custom_components.pvvx_ota.config_flow.read_cfg", AsyncMock(side_effect=reads)),
+    ):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+        assert r["step_id"] == "pin"
+        r = await submit(hass, r["flow_id"], SECRET_PIN)
+    assert r["type"] is FlowResultType.FORM and r["step_id"] == "pin" and r["errors"] == {"base": "no_reply"}
 
 
 async def test_user_step_shows_the_error_and_stays_on_the_form(hass: HomeAssistant, enable_bluetooth):
