@@ -1488,48 +1488,145 @@ def test_the_package_version_in_the_yaml_matches_the_constant():
 # -- a flow that ends without an entry forgets the bond it created ----------------------------------------------
 
 
-async def test_a_closed_pin_dialog_after_a_pairing_forgets_the_bond(hass: HomeAssistant, enable_bluetooth):
+def after_delay(hass):
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=30))
+
+
+async def wait_for(calls):
+    for _ in range(40):  # the forget is a background task
+        if calls:
+            return
+        await asyncio.sleep(0.05)
+
+
+async def open_wrong_pin_dialog(hass):
     r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    r = await submit(hass, r["flow_id"], 111111)
+    assert r["type"] is FlowResultType.FORM and r["errors"] == {"base": "pin_wrong"}
+    return r
+
+
+async def test_a_closed_pin_dialog_after_a_pairing_forgets_the_bond(hass: HomeAssistant, enable_bluetooth):
+    calls, _busy, scanner = forget_proxy(hass, None)
     ctx, _ = connections(refused(), refused())
     with (
         ctx,
         patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
         patch("custom_components.pvvx_ota.config_flow.async_pair", AsyncMock()),
-        patch("custom_components.pvvx_ota.config_flow.async_forget_bond_later") as forget,
+        patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]),
     ):
-        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
-        r = await submit(hass, r["flow_id"], 111111)
-        assert r["type"] is FlowResultType.FORM and r["errors"] == {"base": "pin_wrong"}
-        forget.assert_not_called()  # the dialog is still open: the user may retry
+        r = await open_wrong_pin_dialog(hass)
+        after_delay(hass)
+        await hass.async_block_till_done()
+        assert calls == []  # the dialog is still open: the user may retry
         hass.config_entries.flow.async_abort(r["flow_id"])
-    forget.assert_called_once_with(hass, MAC, PROXY)
+        assert calls == []  # not at once
+        after_delay(hass)
+        await wait_for(calls)
+    assert [dict(c.data) for c in calls] == [{"mac": MAC}]
 
 
-async def test_a_closed_pin_dialog_without_a_pairing_forgets_nothing(hass: HomeAssistant, enable_bluetooth):
-    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+async def test_a_dialog_closed_while_the_proxy_pairs_still_forgets(hass: HomeAssistant, enable_bluetooth):
+    calls, _busy, scanner = forget_proxy(hass, None)
     ctx, _ = connections(refused())
     with (
         ctx,
         patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
-        patch("custom_components.pvvx_ota.config_flow.async_forget_bond_later") as forget,
+        patch("custom_components.pvvx_ota.config_flow.async_pair", AsyncMock(side_effect=HomeAssistantError("x"))),
+        patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]),
     ):
+        r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+        r = await submit(hass, r["flow_id"], 111111)
+        assert r["errors"] == {"base": "cannot_connect"}
+        hass.config_entries.flow.async_abort(r["flow_id"])
+        after_delay(hass)
+        await wait_for(calls)
+    assert len(calls) == 1
+
+
+async def test_a_closed_pin_dialog_without_a_pairing_forgets_nothing(hass: HomeAssistant, enable_bluetooth):
+    calls, _busy, scanner = forget_proxy(hass, None)
+    ctx, _ = connections(refused())
+    with (
+        ctx,
+        patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
+        patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]),
+    ):
+        r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
         assert r["step_id"] == "pin"
         hass.config_entries.flow.async_abort(r["flow_id"])
-    forget.assert_not_called()
+        after_delay(hass)
+        await hass.async_block_till_done()
+        await asyncio.sleep(0.2)
+    assert calls == []
 
 
 async def test_a_flow_that_creates_the_entry_keeps_its_bond(hass: HomeAssistant, enable_bluetooth):
+    calls, _busy, scanner = forget_proxy(hass, None)
     r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
     ctx, _ = connections(refused(), Linked(cfg=SAMPLE))
     with (
         ctx,
         patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
         patch("custom_components.pvvx_ota.config_flow.async_pair", AsyncMock()),
-        patch("custom_components.pvvx_ota.config_flow.async_forget_bond_later") as forget,
+        patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]),
         patch("custom_components.pvvx_ota.async_setup_entry", return_value=True),
     ):
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
         r = await submit(hass, r["flow_id"], SECRET_PIN)
+        after_delay(hass)
+        await hass.async_block_till_done()
+        await asyncio.sleep(0.2)
     assert r["type"] is FlowResultType.CREATE_ENTRY
-    forget.assert_not_called()
+    assert calls == []
+
+
+async def test_a_losing_flow_does_not_forget_the_bond_the_winner_made(hass: HomeAssistant, enable_bluetooth):
+    """Two flows of one sensor pair through the same proxy; the winner's entry exists when the loser is aborted."""
+    calls, _busy, scanner = forget_proxy(hass, None)
+    ctx, _ = connections(refused(), refused())
+    with (
+        ctx,
+        patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
+        patch("custom_components.pvvx_ota.config_flow.async_pair", AsyncMock()),
+        patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]),
+    ):
+        r = await open_wrong_pin_dialog(hass)
+        hass.config_entries.flow.async_abort(r["flow_id"])  # the loser ends before the winner's entry is there
+        bonded_entry(hass)  # the winner's entry, bonded through the same proxy
+        after_delay(hass)
+        await hass.async_block_till_done()
+        await asyncio.sleep(0.2)
+    assert calls == []
+
+
+@pytest.mark.parametrize("wrong_pin", [False, True])
+async def test_a_closed_reconfigure_flow_of_a_bonded_entry_forgets_nothing(
+    hass: HomeAssistant, enable_bluetooth, wrong_pin
+):
+    calls, _busy, scanner = forget_proxy(hass, None)
+    entry = bonded_entry(hass)
+    r = await entry.start_reconfigure_flow(hass)
+    ctx, _ = connections(refused())
+    with (
+        ctx,
+        patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
+        patch("custom_components.pvvx_ota.config_flow.async_pair", AsyncMock()),
+        patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]),
+    ):
+        if wrong_pin:  # paired, still refused: the flow tracked a bond, but the entry holds one through that proxy
+            r = await submit(hass, r["flow_id"], 111111)
+            assert r["errors"] == {"base": "pin_wrong"}
+        hass.config_entries.flow.async_abort(r["flow_id"])
+        after_delay(hass)
+        await hass.async_block_till_done()
+        await asyncio.sleep(0.2)
+    assert calls == []
