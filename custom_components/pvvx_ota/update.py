@@ -1033,7 +1033,7 @@ class PvvxUpdateEntity(UpdateEntity):
             self._flash_task = None
             if (
                 self._attr_in_progress or self._attr_update_percentage is not None
-            ):  # a refusal or error before the transfer
+            ):  # a refusal inside the slot, or Home Assistant stopping after the queue
                 self._attr_in_progress = False
                 self._attr_update_percentage = None
                 if self.hass is not None and self.entity_id:

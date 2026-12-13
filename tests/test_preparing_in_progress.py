@@ -23,7 +23,7 @@ def idle(hass):
     return attrs(hass)["in_progress"] is False and attrs(hass)["update_percentage"] is None
 
 
-async def test_in_progress_while_preparing_and_idle_after_success(hass: HomeAssistant, enable_bluetooth, fast_batch):
+async def test_in_progress_while_preparing_and_through_check(hass: HomeAssistant, enable_bluetooth, fast_batch):
     client = sensor(version=0x55, flash_to=0x59)
     client.cfg = bytes([0x55, 0x58]) + client.cfg[2:]
     entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=0x58)
