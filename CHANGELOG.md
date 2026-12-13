@@ -7,6 +7,11 @@
 - **Firmware that is newer than the integration has verified is no longer offered by default**, so *Update all* does not install it. The new sensor option *Offer unverified firmware* offers it.
 - **Repairs:** the *TX power too high for a coin cell* repair issue is now removed together with the sensor.
 - **Install steps for Home Assistant 2026.11+** (Marketplace) in the README.
+- **Every firmware image is checked against the sensor's board** before flashing, including the latest, beta and local-file images.
+- **Closing the PIN dialog after a pairing** makes the proxy forget the bond it created.
+- **More reliable after errors:** a failing flash cleanup no longer blocks settings until a restart, a failed reset keeps *Restore*, and an unexpected error after a flash raises the *key replaced* repair issue.
+- **Clearer texts:** field descriptions in the setup dialog, a masked key field in `set_encryption`, and a hint to restart the proxy when several flashes through it fail.
+- **New docs:** *Getting started* and a glossary.
 
 ## 0.27.0
 
