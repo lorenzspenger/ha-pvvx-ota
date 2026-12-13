@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.0-beta.1
 
 - **A sensor at the edge of range is no longer reported as "not pvvx firmware":** when adding a sensor, no answer or a dropped link shows a retryable error (*Could not reach the sensor*) instead of aborting; actions on an existing sensor say the sensor did not answer.
 - **Calibration offsets of firmware 4.2-4.6** that are lost by an update are now named in the update dialog and in a repair issue.
