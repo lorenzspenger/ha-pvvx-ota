@@ -13,9 +13,10 @@ from custom_components.pvvx_ota.firmware import Catalog, check_local_image, pars
 from .fake_gatt import FakeClient
 
 
-def image(n=100, size_ok=True):
-    """A minimal valid Telink image: KNLT at 8, total size at 0x18."""
+def image(n=100, size_ok=True, device_byte=0x0A):
+    """A minimal valid Telink image: KNLT at 8, total size at 0x18, the board byte at 0x14 (default: ATC)."""
     body = bytearray(b"\x00" * 8 + b"KNLT" + bytes(range(256)) * (n // 256 + 1))
+    body[0x14] = device_byte
     body[0x18:0x1C] = len(body).to_bytes(4, "little")
     return bytes(body)
 
@@ -243,7 +244,7 @@ def test_catalog():
 
 
 def test_local_file_board_check():
-    fw = image()
+    fw = image(device_byte=0x01)
     check_local_image(fw, "MHO_C401_v59.bin", "MHO_C401")
     with pytest.raises(ota.FirmwareError, match="board"):
         check_local_image(fw, "MHO_C401N_v59.bin", "MHO_C401")  # prefix collision

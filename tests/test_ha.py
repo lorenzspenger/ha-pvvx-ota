@@ -208,7 +208,7 @@ def patch_catalog(cat=None):
     async def _get(self):
         return cat
 
-    async def _dl(self, path):
+    async def _dl(self, path, board=None, version=None):
         return image(500)
 
     return (

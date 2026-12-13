@@ -323,7 +323,7 @@ async def test_install_without_a_version_is_the_latest_release_as_before(
             capture_verify()[1],
         ):
             await install(hass)
-        assert latest.call_args.args == ("bin/ATC_v59.bin",) and not pinned.called and client.marker_sent
+        assert latest.call_args.args == ("bin/ATC_v59.bin", "ATC", 0x59) and not pinned.called and client.marker_sent
     finally:
         [c.stop() for c in ctx]
 
@@ -338,7 +338,7 @@ async def test_asking_for_the_latest_version_is_the_latest_path_too(hass: HomeAs
             capture_verify()[1],
         ):
             await install(hass, "5.9")
-        assert latest.call_args.args == ("bin/ATC_v59.bin",) and not pinned.called
+        assert latest.call_args.args == ("bin/ATC_v59.bin", "ATC", 0x59) and not pinned.called
     finally:
         [c.stop() for c in ctx]
 
