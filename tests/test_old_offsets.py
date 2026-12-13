@@ -1,5 +1,6 @@
 """Offsets that firmware 4.2-4.6 keeps in the configuration block are not carried over: the dialog and a repair say so."""
 
+import asyncio
 from unittest.mock import patch
 
 from homeassistant.components.update import DATA_COMPONENT
@@ -8,7 +9,7 @@ from homeassistant.helpers import issue_registry as ir
 
 from custom_components.pvvx_ota import ISSUE_KEYS
 from custom_components.pvvx_ota import config as cfg
-from custom_components.pvvx_ota.const import DOMAIN
+from custom_components.pvvx_ota.const import CONF_VERIFY_PENDING, DOMAIN
 
 from .fake_gatt import FakeClient
 from .test_config import SAMPLE, fast_batch, issue, setup_cfg_entry  # noqa: F401
@@ -127,5 +128,27 @@ async def test_the_summary_leads_with_the_offsets_and_stays_short(hass: HomeAssi
         entity = hass.data[DATA_COMPONENT].get_entity("update.atc_000001")
         summary = entity.release_summary
         assert summary.startswith("Calibration offsets (temperature +0.3") and len(summary) <= 255
+    finally:
+        [c.stop() for c in ctx]
+
+
+async def test_the_reload_waits_for_a_pending_check_after_a_restart(hass: HomeAssistant, enable_bluetooth):
+    entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=old_block()), hw=0, version=0x45)
+    try:
+        store = entry.runtime_data
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_VERIFY_PENDING: {"state": "unconfirmed", "expected": 0x59}}
+        )
+        assert store.session is None and store.reload_busy
+        with (
+            patch("custom_components.pvvx_ota.store.RELOAD_RECHECK", 0.01),
+            patch.object(hass.config_entries, "async_schedule_reload") as reload,
+        ):
+            store.set_raw(bytes([0x55, 0x59]) + HW0[2:])
+            await asyncio.sleep(0.05)
+            reload.assert_not_called()  # the resumed check still has work to do
+            store.clear_verify_marker()
+            await asyncio.sleep(0.05)
+            reload.assert_called_once_with(entry.entry_id)
     finally:
         [c.stop() for c in ctx]

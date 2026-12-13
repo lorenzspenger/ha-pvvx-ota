@@ -205,8 +205,9 @@ class ConfigStore:
 
     @property
     def reload_busy(self) -> bool:
-        """This sensor is being flashed or its post-flash check is pending: an unload now would cancel the work."""
-        return self.flashing or self.session is not None
+        """This sensor is being flashed or its post-flash check is pending (also after a restart, before the resumed check has
+        opened its session: the marker is still in the entry): an unload now would cancel the work."""
+        return self.flashing or self.session is not None or CONF_VERIFY_PENDING in self.entry.data
 
     @callback
     def async_reload_when_idle(self, still_needed: Callable[[], bool]) -> None:
@@ -389,7 +390,7 @@ class ConfigStore:
             self.hass.config_entries.async_update_entry(
                 self.entry, data={**self.entry.data, CONF_VERSION: ver, CONF_HW_ID: hw}
             )
-            if self.entry.data.get(CONF_VERSION) is not None and (ver >= calibmod.MIN_VERSION) != had_coef:
+            if (ver >= calibmod.MIN_VERSION) != had_coef:
                 # the offset numbers exist from 4.8 on and are created at setup only: reload so they appear or go
                 self.async_reload_when_idle(
                     lambda: ((self.entry.data.get(CONF_VERSION) or 0) >= calibmod.MIN_VERSION) != had_coef
