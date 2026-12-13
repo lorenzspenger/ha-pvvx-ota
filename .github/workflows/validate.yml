@@ -3,8 +3,8 @@ name: Validate
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
+  workflow_call:
   schedule:
     - cron: "0 5 * * 1"
 
@@ -29,5 +29,3 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # no PR in home-assistant/brands (the icon ships in custom_components/pvvx_ota/brand/)
-          ignore: brands

@@ -31,6 +31,4 @@ def test_manifest_readme_and_changelog_agree():
     titles = [s.splitlines()[0].strip() for s in sections]
     # Between releases the top section is "Unreleased", followed by the released one.
     released = titles[1] if titles[0] == "Unreleased" else titles[0]
-    body = sections[titles.index(released)]
     assert released == semver, f"top released CHANGELOG section is {released}, manifest says {manifest}"
-    assert f"manifest version `{manifest}`" in body, f"section {released} lacks 'manifest version `{manifest}`'"

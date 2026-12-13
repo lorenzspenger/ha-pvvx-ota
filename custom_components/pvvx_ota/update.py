@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -17,8 +17,8 @@ from homeassistant.components.update import (
     UpdateEntity,
     UpdateEntityFeature,
 )
-from homeassistant.const import CONF_ADDRESS, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant, SupportsResponse, callback
+from homeassistant.const import CONF_ADDRESS, EVENT_HOMEASSISTANT_STOP, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Event, HomeAssistant, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -28,7 +28,9 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.service import async_register_platform_entity_service
 from homeassistant.util import dt as dt_util
 
+from . import calib as calibmod
 from . import config as cfgmod
+from . import services as servicesmod
 from .config import VERIFIED_VERSIONS
 from .const import (
     BATTERY_MAX_AGE,
@@ -40,11 +42,13 @@ from .const import (
     CONF_MIN_BATTERY_V,
     CONF_PIN_BONDED,
     CONF_POLL_INTERVAL,
+    CONF_UNVERIFIED,
     CONF_VERIFY_PENDING,
     CONF_VERSION,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
     FIRST_READ_STAGGER,
+    HA_STOP_WAIT,
     MIN_BATTERY_V,
     POLL_CHOICES,
     POST_FLASH_ATTEMPTS,
@@ -214,8 +218,10 @@ class PvvxUpdateEntity(UpdateEntity):
         self._seen_read = -1  # the store's read counter at the last evaluation of an unconfirmed flash
         self._catalog: Catalog | None = None
         self._catalog_error: str | None = None
-        self._battery_note = ""  # why the last battery voltage lookup found nothing (for the log)
         self._queued_task: asyncio.Task[None] | None = None  # set while this entity waits in the firmware queue
+        self._own_session: FlashSession | None = None  # the session of the flash this entity runs now
+        self._flash_task: asyncio.Task[Any] | None = None  # the task that runs a flash, from the queue to its end
+        self._work: set[asyncio.Task[Any]] = set()  # background work of this entity that Home Assistant's stop cancels
         self._cancel_device_poll: Callable[[], None] | None = None
         self._poll_seconds_set: int | None = -1  # the interval the timer runs with (-1: none scheduled yet)
 
@@ -223,12 +229,13 @@ class PvvxUpdateEntity(UpdateEntity):
         """Re-link when the BTHome device appears or disappears."""
         await super().async_added_to_hass()
         self.async_on_remove(self.hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._registry_event))
+        self.async_on_remove(self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._async_ha_stopping))
         self.async_on_remove(self._store_cfg.async_add_listener(self._cfg_changed))
         self.async_on_remove(self._entry.add_update_listener(self._entry_updated))
         self._store_cfg.flash_latest = self.async_flash_latest  # the "Reflash firmware" button reuses this path
         self._store_cfg.async_notify()  # the button may have been added before this entity: refresh its availability
         self.async_on_remove(lambda: setattr(self._store_cfg, "flash_latest", None))
-        self._entry.async_create_task(self.hass, self._async_first_update(), "pvvx_ota first read")
+        self._spawn(self._async_first_update(), "pvvx_ota first read")
         self.async_on_remove(
             async_track_time_interval(self.hass, self._catalog_poll_due, timedelta(seconds=CATALOG_POLL_INTERVAL))
         )
@@ -262,7 +269,7 @@ class PvvxUpdateEntity(UpdateEntity):
 
     @callback
     def _catalog_retry_due(self, attempt: int) -> None:
-        self._entry.async_create_task(self.hass, self._async_catalog_retry(attempt), "pvvx_ota catalog retry")
+        self._spawn(self._async_catalog_retry(attempt), "pvvx_ota catalog retry")
 
     async def _async_catalog_retry(self, attempt: int) -> None:
         shared = get_shared(self.hass)
@@ -286,6 +293,39 @@ class PvvxUpdateEntity(UpdateEntity):
         if self._poll_seconds() != self._poll_seconds_set:
             self._schedule_device_poll()
         self.async_write_ha_state()
+
+    def _spawn(self, coro: Coroutine[Any, Any, None], name: str, background: bool = False) -> None:
+        """Start work of this entity as a task of the entry; Home Assistant's stop cancels it (``_async_ha_stopping``)."""
+        create = self._entry.async_create_background_task if background else self._entry.async_create_task
+        task = create(self.hass, coro, name)
+        self._work.add(task)
+        task.add_done_callback(self._work.discard)
+
+    async def _async_ha_stopping(self, _event: Event) -> None:
+        """Home Assistant is stopping (it does not unload entries): cancel what runs, promptly, so that the shutdown does not
+        wait for it. Before the end marker a transfer is stopped like on unload (the sensor keeps its old firmware); after it
+        nothing new is started and the persisted check marker resumes at the next start. Queued flashes are dropped."""
+        self._stop_device_poll()
+        self._store_cfg.async_stop()  # a waiting batch and the first read
+        for task in list(self._work):
+            task.cancel()
+        waiting = [t for t in (self._queued_task,) if t is not None and t is not self._flash_task]
+        for task in waiting:
+            task.cancel()
+        session = self._store_cfg.session
+        if session is not None:
+            session.detach()  # a waiting check stops: the marker resumes it
+            if session.verify_task is not None:
+                session.verify_task.cancel()
+        flash_task = self._flash_task
+        if flash_task is not None and not flash_task.done():
+            if session is not None and session.transferring and not session.end_marker_sent:
+                session.stop_requested = True  # the clean stop of an unload: the sensor keeps its old firmware
+            flash_task.cancel()
+            waiting.append(flash_task)
+        waiting += [t for t in self._work if not t.done()]
+        if waiting:
+            await asyncio.wait(waiting, timeout=HA_STOP_WAIT)
 
     # -- timers ----------------------------------------------------------
     def _poll_seconds(self) -> int | None:
@@ -312,7 +352,7 @@ class PvvxUpdateEntity(UpdateEntity):
 
     @callback
     def _device_poll_due(self, _now: Any) -> None:
-        self._entry.async_create_task(self.hass, self._async_poll_device_and_write(), "pvvx_ota device poll")
+        self._spawn(self._async_poll_device_and_write(), "pvvx_ota device poll", background=True)
 
     async def _async_poll_device_and_write(self) -> None:
         await self._async_poll_device()
@@ -320,7 +360,7 @@ class PvvxUpdateEntity(UpdateEntity):
 
     @callback
     def _catalog_poll_due(self, _now: Any) -> None:
-        self._entry.async_create_task(self.hass, self._async_refresh_catalog_and_write(), "pvvx_ota catalog refresh")
+        self._spawn(self._async_refresh_catalog_and_write(), "pvvx_ota catalog refresh")
 
     async def _async_refresh_catalog_and_write(self) -> None:
         await self._async_refresh_catalog()
@@ -387,8 +427,14 @@ class PvvxUpdateEntity(UpdateEntity):
     def beta_wanted(self) -> bool:
         return bool(self._entry.options.get(CONF_BETA, False))
 
+    @property
+    def unverified_wanted(self) -> bool:
+        return bool(self._entry.options.get(CONF_UNVERIFIED, False))
+
     def _target(self) -> Target | None:
-        return None if self._catalog is None else choose_target(self._catalog, self._hw_id, self.beta_wanted)
+        if self._catalog is None:
+            return None
+        return choose_target(self._catalog, self._hw_id, self.beta_wanted, self.unverified_wanted)
 
     @property
     def latest_version(self) -> str | None:
@@ -424,21 +470,42 @@ class PvvxUpdateEntity(UpdateEntity):
         """A paragraph for an offered version on the other side of the 5.7/5.8 EEPROM rewrite (not for an up to date sensor)."""
         if self._is_current(target) or not cfgmod.crosses_eep_boundary(self._version, target.version):
             return None
+        calibration = "" if (self._version or 0) < calibmod.MIN_VERSION else "the temperature/humidity calibration, "
+        comfort = "" if servicesmod.has_screen(self._entry) is False else ", the comfort parameters"
         note = (
             "**This update crosses firmware 5.8, which erases what the sensor stored.** After the flash the integration "
-            "writes back the BTHome encryption key, the temperature/humidity calibration, the clock tick step and the "
-            "configuration settings, and sets the clock. The comfort, trigger and reed-switch settings and the device name "
+            f"writes back the BTHome encryption key, {calibration}the clock tick step{comfort} and the "
+            "configuration settings, and sets the clock. The trigger and reed-switch settings and the device name "
             "return to their defaults."
         )
         if self._entry.data.get(CONF_PIN_BONDED):
             note += " The PIN is erased; set it again with `pvvx_ota.set_pin`."
         return note
 
+    def _offsets_note(self, target: Target) -> str | None:
+        """A line for an offered version from 4.7 on when the installed 4.2-4.6 firmware holds temperature/humidity offsets: they
+        are not carried over (the new firmware keeps its calibration elsewhere)."""
+        if self._is_current(target) or target.version < cfgmod.BLOCK_OFFSETS_BELOW:
+            return None
+        offsets = cfgmod.block_offsets(self._store_cfg.raw)
+        if offsets is None:
+            return None
+        advice = (
+            "set them again after the flash"
+            if target.version >= calibmod.MIN_VERSION
+            else "firmware 4.8 or newer can set them again"
+        )
+        return f"Calibration offsets (temperature {offsets[0]:+.1f} °C, humidity {offsets[1]:+.1f} %) are not carried over; {advice}."
+
     @property
     def release_summary(self) -> str | None:
         summary = self._release_summary()
         target = self._target()
         note = None if target is None else self._unverified_note(target)
+        if target is not None and (offsets := self._offsets_note(target)) is not None:
+            note = (
+                offsets if note is None else f"{offsets} {note}"
+            )  # data loss first: HA cuts the summary at 255 characters
         if note is None:
             return summary
         return note if summary is None else f"{note} {summary}"
@@ -449,8 +516,17 @@ class PvvxUpdateEntity(UpdateEntity):
             return None
         if target.is_beta:
             return f"Beta firmware V{fmt_version(target.version)} (pre-release, not for everyday use)"
+        held = None
+        if target.held_back is not None and not self._is_current(target):
+            held = (
+                f"V{fmt_version(target.held_back)} is out but not verified yet; offering V{fmt_version(target.version)}. "
+                "Turn on the option Offer unverified firmware to get it."
+            )
         if target.note:
-            return f"Beta firmware: {target.note}; staying on stable"
+            note = f"Beta firmware: {target.note}; staying on stable"
+            return note if held is None else f"{note}. {held}"
+        if held is not None:
+            return held
         # up to date: what the installed version brought; otherwise what the offered one brings
         row = self._history.get(
             self._version if self._is_current(target) and self._version is not None else target.version
@@ -478,6 +554,8 @@ class PvvxUpdateEntity(UpdateEntity):
             notes += f"\n\nSource: {HISTORY_PAGE}"
         if (boundary := self._boundary_note(target)) is not None:
             notes = f"{boundary}\n\n{notes}"
+        if (offsets := self._offsets_note(target)) is not None:
+            notes = f"**{offsets}**\n\n{notes}"
         warning = self._unverified_note(target)
         return notes if warning is None else f"**{warning}**\n\n{notes}"
 
@@ -491,6 +569,7 @@ class PvvxUpdateEntity(UpdateEntity):
         if self._catalog is not None:
             attrs["beta_version"] = fmt_version(self._catalog.beta)
             attrs["beta_firmware_option"] = self.beta_wanted
+            attrs["unverified_firmware_option"] = self.unverified_wanted
             target = self._target()
             if target is not None and target.note:
                 attrs["beta_status"] = target.note
@@ -548,9 +627,14 @@ class PvvxUpdateEntity(UpdateEntity):
     async def _async_read_device(self) -> None:
         shared = get_shared(self.hass)
         try:
-            async with shared.lock, async_connected(self.hass, self._address, self._name) as client:
-                raw = await read_cfg_raw(client)
-                await self._store_cfg.auto_clock(client, raw)  # in this connection anyway; never fatal
+            async with shared.lock:
+                if (
+                    self.hass.is_stopping
+                ):  # waited for the lock while Home Assistant began to stop: no new Bluetooth work
+                    raise ha_error("ha_stopping", name=self._name)
+                async with async_connected(self.hass, self._address, self._name) as client:
+                    raw = await read_cfg_raw(client)
+                    await self._store_cfg.auto_clock(client, raw)  # in this connection anyway; never fatal
         except PairingRequiredError as err:
             self._store_cfg.pairing_lost(err)
             raise ota_error(self._name, err) from err
@@ -603,15 +687,35 @@ class PvvxUpdateEntity(UpdateEntity):
             self._store_cfg.clear_carry()  # nothing crossed the boundary: coefficients kept for it are not needed
             return
         self._store_cfg.flash_succeeded()
-        self._entry.async_create_task(self.hass, self._async_after_settled(session), "pvvx_ota after-flash work")
+        self._spawn(self._async_after_settled(session), "pvvx_ota after-flash work")
 
     async def _async_after_settled(self, session: FlashSession | None) -> None:
         try:
-            await self._store_cfg.async_after_flash()  # uses the key the session still carries, if any
+            await self._async_after_flash_guarded()  # uses the key the session still carries, if any
+        except asyncio.CancelledError:
+            if session is not None and self.hass.is_stopping:
+                # Home Assistant stops: the settling read already dropped the marker, so put it back and the next start's
+                # first read settles it again and runs the work
+                session.state = "unconfirmed"
+                session.write_marker()
+            raise
         except HomeAssistantError as err:
             _LOGGER.warning("%s: the work after the flash failed: %s", self._name, err)
         finally:
             self._store_cfg.end_session(session)
+
+    async def _async_after_flash_guarded(self) -> None:
+        """The after-flash work with a last resort: an unexpected error is logged and, when a key was carried (read before the
+        work, which drops the carry itself), raises the encryption_key_replaced issue instead of losing the key silently.
+        Errors of type HomeAssistantError pass through to the callers' own handling."""
+        carried = self._store_cfg.carry_active
+        try:
+            await self._store_cfg.async_after_flash()
+        except HomeAssistantError:
+            raise
+        except Exception:  # noqa: BLE001 - last resort
+            _LOGGER.exception("%s: unexpected error in the work after the flash", self._name)
+            self._store_cfg.after_flash_crashed(carried)
 
     def _capture_unconfirmed(self) -> _PriorUnconfirmed | None:
         """What a new flash takes over from an unconfirmed one (read before ``_drop_unconfirmed``)."""
@@ -651,12 +755,36 @@ class PvvxUpdateEntity(UpdateEntity):
         return session if session is not None and session.state == "unconfirmed" else None
 
     # -- install -------------------------------------------------------
+    def _latest_plan(self, catalog: Catalog, ver: int | None, hw: int | None) -> Target:
+        """What a request without a version flashes: the offered release; when the sensor runs something newer, the
+        installed release again (if the catalog still has it) - never an older one by itself."""
+        offered = choose_target(catalog, hw, self.beta_wanted, self.unverified_wanted)
+        if offered is None:
+            raise validation_error("no_verified_firmware", name=self._name)
+        if ver is None or ver <= offered.version:
+            return offered
+        if ver == catalog.version:
+            return Target(ver)
+        raise validation_error(
+            "installed_newer_than_offered",
+            name=self._name,
+            installed=fmt_version(ver),
+            offered=fmt_version(offered.version),
+        )
+
+    def _check_latest(self, version: str | None) -> None:
+        """Refuse a request without a version that would flash an older release, before the queue and any connection."""
+        if version is None and self._version is not None and self._catalog is not None:
+            self._latest_plan(self._catalog, self._version, self._hw_id)  # the list the entity already holds
+
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         """Install the latest release image for this device's board, or the release named in ``version`` (also older ones)."""
+        self._check_latest(version)
         await self._async_flash(None, None, wanted=await self._async_wanted(version))
 
     async def async_flash_latest(self, force: bool = False, version: str | None = None) -> None:
         """Entity service: flash the latest release (even if up to date); ``version`` names another release instead."""
+        self._check_latest(version)
         await self._async_flash(None, None, force=force, wanted=await self._async_wanted(version))
 
     def _pin(self, wanted: int, hw_id: int | None, catalog: Catalog) -> Pin:
@@ -691,9 +819,11 @@ class PvvxUpdateEntity(UpdateEntity):
             catalog = await shared.source.async_catalog()
         except FirmwareError as err:
             raise validation_error("catalog_needed_for_version", error=err) from err
-        target = choose_target(catalog, self._hw_id, self.beta_wanted)
-        if wanted == target.version and not target.is_beta:
+        target = choose_target(catalog, self._hw_id, self.beta_wanted, self.unverified_wanted)
+        if target is not None and wanted == target.version and not target.is_beta and not target.pinned:
             return None  # the offered release: the latest path, no pinned image needed
+        if wanted == catalog.version and wanted not in VERIFIED_VERSIONS:
+            return wanted  # an unverified catalog release asked for by name: its image comes from the catalog
         self._pin(wanted, self._hw_id, catalog)  # refuses before the queue and before any connection
         return wanted
 
@@ -718,14 +848,18 @@ class PvvxUpdateEntity(UpdateEntity):
         await self._async_flash(data, Path(path).name, force=force, skip_board_check=skip_board_check)
 
     def _battery_voltage(self) -> float | None:
-        """Battery voltage from the linked BTHome device's voltage sensor (no extra Bluetooth traffic), None if unknown.
+        """Battery voltage from the linked BTHome device's voltage sensor (no extra Bluetooth traffic), None if unknown."""
+        return self._battery_lookup()[0]
+
+    def _battery_lookup(self) -> tuple[float | None, str]:
+        """The voltage and a note on why it is unknown (for the log); free of side effects, so a state write may call it.
 
         Only a state reported within ``BATTERY_MAX_AGE`` counts, the BTHome platform's sensor wins over others, and
-        unavailable or unknown states are ignored. What was found is left in ``_battery_note`` for the log."""
-        self._battery_note = "no BTHome voltage sensor"
+        unavailable or unknown states are ignored."""
+        note = "no BTHome voltage sensor"
         device_id = self.registry_entry.device_id if self.registry_entry else None
         if device_id is None:
-            return None
+            return None, note
         now = dt_util.utcnow()
         fresh: list[tuple[bool, float]] = []  # (is the BTHome platform, volts)
         stale_age: timedelta | None = None
@@ -751,30 +885,29 @@ class PvvxUpdateEntity(UpdateEntity):
                 volts /= 1000
             fresh.append((ent.platform == "bthome", volts))
         if fresh:
-            return ([v for is_bthome, v in fresh if is_bthome] or [v for _, v in fresh])[0]
+            return ([v for is_bthome, v in fresh if is_bthome] or [v for _, v in fresh])[0], note
         if stale_age is not None:
             hours = BATTERY_MAX_AGE.total_seconds() / 3600
-            self._battery_note = (
-                f"last voltage report {stale_age.total_seconds() / 3600:.1f} h ago, older than {hours:.0f} h"
-            )
+            note = f"last voltage report {stale_age.total_seconds() / 3600:.1f} h ago, older than {hours:.0f} h"
         elif percent:
-            self._battery_note = "only a battery percentage is available, not converted to volts"
-        return None
+            note = "only a battery percentage is available, not converted to volts"
+        return None, note
 
     def _battery_unknown_note(self) -> str | None:
         """Why a flash would go ahead without a battery check (no fresh voltage known), None when a voltage is known."""
         if self._battery_voltage() is not None:
             return None
-        return f"battery level unknown ({self._battery_note}): a flash starts without a battery check"
+        return f"battery level unknown ({self._battery_lookup()[1]}): a flash starts without a battery check"
 
     def _check_battery(self, force: bool, record: dict[str, Any] | None = None) -> None:
         """Refuse to flash a nearly empty sensor (a flash that dies half way is not what you want)."""
         volts = self._battery_voltage()
         limit = float(self._entry.options.get(CONF_MIN_BATTERY_V, MIN_BATTERY_V))
         if volts is None:
+            note = self._battery_lookup()[1]
             if record is not None:
-                record["battery"] = f"unknown, not checked ({self._battery_note})"
-            _LOGGER.warning("%s: battery voltage unknown (%s); flashing anyway", self._name, self._battery_note)
+                record["battery"] = f"unknown, not checked ({note})"
+            _LOGGER.warning("%s: battery voltage unknown (%s); flashing anyway", self._name, note)
         elif volts < limit:
             if not force:
                 raise validation_error("battery_low", name=self._name, volts=f"{volts:.2f}", limit=f"{limit:.2f}")
@@ -811,6 +944,9 @@ class PvvxUpdateEntity(UpdateEntity):
                         waiting.async_write_ha_state()
         else:
             await shared.lock.acquire()
+        if self.hass.is_stopping:  # a flash that waited while Home Assistant began to stop does not start
+            shared.lock.release()
+            raise ha_error("ha_stopping", name=self._name)
         try:
             yield
         finally:
@@ -865,12 +1001,13 @@ class PvvxUpdateEntity(UpdateEntity):
         """The sensor is rebooting (after a flash, a reboot or a setting): wait out what is left of the quiet period."""
         if self._store_cfg.quiet_left() <= 0:
             return
+        was = self._attr_in_progress  # a flash that already owns the lock stays in progress afterwards
         self._attr_in_progress = True  # shown like a queued flash
         self.async_write_ha_state()
         try:
             await self._store_cfg.wait_quiet()
         finally:
-            self._attr_in_progress = False
+            self._attr_in_progress = was
             self.async_write_ha_state()
 
     async def _async_flash(
@@ -881,11 +1018,45 @@ class PvvxUpdateEntity(UpdateEntity):
         skip_board_check: bool = False,
         wanted: int | None = None,
     ) -> None:
+        self._flash_task = asyncio.current_task()
+        self._own_session = None
+        try:
+            await self._async_flash_run(local, filename, force, skip_board_check, wanted)
+        except asyncio.CancelledError:
+            session = self._own_session  # this flash's own, not an earlier unconfirmed one that is still pending
+            if self.hass.is_stopping and not (session is not None and session.end_marker_sent):
+                # queued, waiting for the reboot, downloading or connecting when Home Assistant stops: nothing was sent
+                asyncio.current_task().uncancel()  # type: ignore[union-attr]
+                raise ha_error("ha_stopping", name=self._name) from None
+            raise
+        finally:
+            self._flash_task = None
+            if (
+                self._attr_in_progress or self._attr_update_percentage is not None
+            ):  # a refusal inside the slot, or Home Assistant stopping after the queue
+                self._attr_in_progress = False
+                self._attr_update_percentage = None
+                if self.hass is not None and self.entity_id:
+                    self.async_write_ha_state()
+
+    async def _async_flash_run(
+        self,
+        local: bytes | None,
+        filename: str | None,
+        force: bool,
+        skip_board_check: bool,
+        wanted: int | None,
+    ) -> None:
         shared = get_shared(self.hass)
         assert shared.source is not None
         self._refuse_while_checking()
         await self._wait_quiet()  # before the slot: the shared lock is not held while one sensor reboots
         async with self._firmware_slot(shared):
+            # the flash owns the lock: in progress without a percentage until the transfer starts at 0 % (connect, downloads,
+            # reading the old settings); _async_flash resets it on every exit
+            self._attr_in_progress = True
+            self._attr_update_percentage = None
+            self.async_write_ha_state()
             self._refuse_while_checking()
             await self._wait_quiet()  # only what was added while this flash waited in the queue
             record: dict[str, Any] = {"started": dt_util.utcnow().isoformat(), "result": "failed before the transfer"}
@@ -920,8 +1091,18 @@ class PvvxUpdateEntity(UpdateEntity):
                     self._store_cfg.set_raw(raw)
                     await self._store_cfg.auto_clock(client, raw)  # never fatal
                     # snapshot (a flash can reset settings), then the session
-                    session = self._store_cfg.begin_flash(inherit=inherit)
-                    if local is None and wanted is not None:
+                    session = self._own_session = self._store_cfg.begin_flash(inherit=inherit)
+                    plan: Target | None = None
+                    if local is None and wanted is None:
+                        assert catalog is not None
+                        plan = self._latest_plan(catalog, ver, hw)
+                        if plan.pinned and not plan.is_beta:
+                            wanted, plan = plan.version, None  # the newest verified release, not the catalog's
+                    elif local is None and wanted is not None:
+                        assert catalog is not None
+                        if wanted == catalog.version and wanted not in VERIFIED_VERSIONS:
+                            plan = Target(wanted)  # the catalog's release asked for by name
+                    if local is None and wanted is not None and plan is None:
                         assert catalog is not None
                         pin = self._pin(wanted, hw, catalog)  # with the hardware id just read
                         target = Target(wanted)
@@ -937,9 +1118,14 @@ class PvvxUpdateEntity(UpdateEntity):
                         )  # size, SHA-256 and header are checked there
                     elif local is None:
                         assert catalog is not None
-                        target = choose_target(catalog, hw, self.beta_wanted)
-                        # the beta image already passed the board check in choose_target; size/CRC follow in download
-                        fw = await self._fetched(shared.source.async_download(target.source or catalog.image_for(hw)))
+                        assert plan is not None
+                        target = plan
+                        # the file name was matched to the board in choose_target; size/CRC and the header's board byte follow in download
+                        fw = await self._fetched(
+                            shared.source.async_download(
+                                target.source or catalog.image_for(hw), catalog.board_for(hw), target.version
+                            )
+                        )
                     else:
                         assert filename is not None
                         if skip_board_check:
@@ -1027,9 +1213,15 @@ class PvvxUpdateEntity(UpdateEntity):
                 if session is not None and session.stop_requested:
                     # the entry is being unloaded before the end marker: the sensor keeps its old firmware
                     asyncio.current_task().uncancel()  # type: ignore[union-attr]
-                    text = "the integration was unloaded before the end marker; the sensor keeps its old firmware"
+                    stopping = self.hass.is_stopping
+                    text = (
+                        f"{'Home Assistant stopped' if stopping else 'the integration was unloaded'} before the end "
+                        "marker; the sensor keeps its old firmware"
+                    )
                     record["result"] = f"cancelled: {text}"
                     _LOGGER.warning("%s: flash cancelled: %s", self._name, text)
+                    if stopping:
+                        raise ha_error("ha_stopping", name=self._name) from None
                     raise flash_error(self._name, "unloaded", text) from None
                 if session is not None and session.end_marker_sent:
                     # cancelled after the end marker (shutdown): the image may have been applied, the next setup checks
@@ -1038,26 +1230,32 @@ class PvvxUpdateEntity(UpdateEntity):
                     session.write_marker()
                 raise
             finally:
-                if session is not None:
-                    session.transferring = False
-                before_end_marker = session is None or not session.end_marker_sent
-                if not keep_carry and prior is not None and before_end_marker:
-                    # the flash took an unconfirmed one over and failed early: that one is unconfirmed again, with the key and
-                    # coefficients it held (a flash applied meanwhile is still only settled by a read)
-                    self._restore_unconfirmed(prior, session)
-                elif session is not None and not keep_carry:
-                    session.clear_marker()  # the old firmware is still on the sensor: nothing to check
-                    self._store_cfg.end_session(session)
-                    if before_end_marker and not session.inherited:
-                        self._store_cfg.forget_pending_key()  # failed before the end marker: no key crosses anything
-                if session is not None and not keep_carry and before_end_marker:
-                    self._store_cfg.rollback_snapshot(session)  # nothing changed on the sensor: no comparison is due
-                self._store_cfg.last_flash = record
-                shared.set_flashing(self.hass, None)
-                self._attr_in_progress = False
-                self._attr_update_percentage = None
-                self._verifying = check_follows  # no gap between the transfer and the check
-                self.async_write_ha_state()
+                try:
+                    if session is not None:
+                        session.transferring = False
+                    before_end_marker = session is None or not session.end_marker_sent
+                    if not keep_carry and prior is not None and before_end_marker:
+                        # the flash took an unconfirmed one over and failed early: that one is unconfirmed again, with the key and
+                        # coefficients it held (a flash applied meanwhile is still only settled by a read)
+                        self._restore_unconfirmed(prior, session)
+                    elif session is not None and not keep_carry:
+                        session.clear_marker()  # the old firmware is still on the sensor: nothing to check
+                        self._store_cfg.end_session(session)
+                        if before_end_marker and not session.inherited:
+                            self._store_cfg.forget_pending_key()  # failed before the end marker: no key crosses anything
+                    if session is not None and not keep_carry and before_end_marker:
+                        self._store_cfg.rollback_snapshot(
+                            session
+                        )  # nothing changed on the sensor: no comparison is due
+                    self._store_cfg.last_flash = record
+                    self._attr_in_progress = False
+                    self._attr_update_percentage = None
+                    self._verifying = check_follows  # no gap between the transfer and the check
+                    self.async_write_ha_state()
+                finally:
+                    shared.set_flashing(
+                        self.hass, None
+                    )  # always: it notifies listeners, and a stuck flag blocks every write
         self._store_cfg.flash_succeeded()
         assert session is not None
         session.start_quiet(POST_FLASH_QUIET)
@@ -1127,7 +1325,7 @@ class PvvxUpdateEntity(UpdateEntity):
                 self._unconfirmed = None
                 if unverified and expected is not None and self._version == expected:
                     self._store_cfg.flash_succeeded()
-                await self._store_cfg.async_after_flash()  # encryption flag back on, differing settings flagged
+                await self._async_after_flash_guarded()  # encryption flag back on, differing settings flagged
                 return True
             except HomeAssistantError as err:
                 if isinstance(err.__cause__, PairingRequiredError) and not isinstance(err.__cause__, SilentLinkError):
@@ -1174,8 +1372,13 @@ class PvvxUpdateEntity(UpdateEntity):
             _LOGGER.debug("%s: dropping a stale post-flash check marker (%.0f s old)", self._name, age)
             self._store_cfg.clear_verify_marker()
             self._store_cfg.end_session()
+            comfort = (
+                self._store_cfg._persisted_comfort()
+            )  # read first: calibration_not_carried drops the persisted values
             if self._entry.data.get(CONF_CARRY_CALIB) is not None:
                 self._store_cfg.calibration_not_carried()  # the window is over, the coefficients were never written
+            if comfort is not None:
+                self._store_cfg.comfort_not_carried(comfort)  # the window is over, the parameters were never written
             self._store_cfg.drop_persisted_calib()  # and the tick step with them
             return
         delay = max(POST_FLASH_DELAY - max(age, 0.0), FIRST_READ_STAGGER)

@@ -141,7 +141,7 @@ async def test_concurrent_history_calls_share_one_fetch(monkeypatch):
 
     class SlowResp(FakeResp):
         async def text(self):
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0)  # the second caller joins while this fetch is in flight
             return self._t
 
     s = Slow()
@@ -211,6 +211,8 @@ async def test_notes_warn_when_the_update_crosses_5_8(hass: HomeAssistant, enabl
         entity = hass.data[DATA_COMPONENT].get_entity("update.atc_000001")
         notes = await entity.async_release_notes()
         assert notes.startswith(BOUNDARY) and "return to their defaults." in notes
+        assert "the comfort parameters and the configuration settings" in notes
+        assert "The trigger and reed-switch settings and the device name return" in notes
         assert "PIN" not in notes
         assert BOUNDARY not in (entity.release_summary or "")
     finally:

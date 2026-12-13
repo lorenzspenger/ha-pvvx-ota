@@ -14,7 +14,7 @@ import struct
 from collections.abc import Callable, Iterator
 from typing import Any, Protocol
 
-from bleak.exc import BleakError
+from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -85,7 +85,13 @@ class OtaSlowLink(OtaError):
 
 
 class NotPvvxError(OtaError):
-    """The device has no pvvx config characteristic or never answers command 0x55."""
+    """The sensor is reachable but is not pvvx: no config characteristic, or it acknowledged the 0x55 write and never answered."""
+
+
+class ProbeLinkError(NotPvvxError):
+    """The probe got no (or only a partial) answer: timeout, dropped link or Bluetooth error. The sensor did not say it is
+    not pvvx, so callers that tell the user "not pvvx" must treat this as a link problem instead. Still a NotPvvxError, so
+    the PIN logic (a silent probe on a bonded link) is unchanged."""
 
 
 class PairingRequiredError(OtaError):
@@ -232,6 +238,11 @@ async def _stop_notify_quietly(client: GattClient) -> None:
 _COMMAND_NAMES = {0x23: "clock", 0x24: "tick step", 0x25: "calibration"}
 
 
+def _is_missing_characteristic(err: Exception) -> bool:
+    """The sensor answered the service discovery and has no config characteristic (a real "not pvvx"), as opposed to a link error."""
+    return isinstance(err, (KeyError, BleakCharacteristicNotFoundError))
+
+
 async def _transact(client: GattClient, request: bytes, timeout: float, expect: int = 0x55, log: bool = True) -> bytes:
     """Send ``request`` to the config characteristic and return the 0x55 notification the device answers with."""
     reply: asyncio.Future[bytes] = asyncio.get_running_loop().create_future()
@@ -240,22 +251,33 @@ async def _transact(client: GattClient, request: bytes, timeout: float, expect: 
         if data[:1] == bytes([expect]) and not reply.done():
             reply.set_result(bytes(data))
 
+    acknowledged = False
     try:
         async with asyncio.timeout(timeout):
             await client.start_notify(CFG_CHAR, on_notify)
             await client.write_gatt_char(CFG_CHAR, request, response=True)
+            acknowledged = True
             result = await reply
     except TimeoutError as err:
         # a pvvx device answers within milliseconds once connected
         _LOGGER.debug("No %#04x notification within %s s", expect, timeout)
+        connected = getattr(client, "is_connected", True)
         await _stop_notify_quietly(client)
-        raise NotPvvxError(f"no answer to the {_COMMAND_NAMES.get(expect, 'version')} request") from err
+        if acknowledged and connected:
+            # the sensor took the write over a live link and stayed silent: it has the characteristic but is not pvvx
+            # (e.g. ATC1441 firmware), so retrying would never help
+            raise NotPvvxError(f"no answer to the {_COMMAND_NAMES.get(expect, 'version')} request") from err
+        raise ProbeLinkError(f"no answer to the {_COMMAND_NAMES.get(expect, 'version')} request") from err
     except Exception as err:
         _LOGGER.debug("Config transaction failed: %s: %s", type(err).__name__, err if log else "(details withheld)")
         await _stop_notify_quietly(client)  # leave no stale subscription behind
         if looks_like_pairing_error(err):
             raise PairingRequiredError(f"{PAIRING_HINT} [{type(err).__name__}: {err}]") from err
-        raise NotPvvxError(f"no pvvx config characteristic: {err}") from err
+        if _is_missing_characteristic(err):
+            raise NotPvvxError(f"no pvvx config characteristic: {err}") from err
+        raise ProbeLinkError(
+            f"link error while probing the config characteristic: {type(err).__name__}: {err}"
+        ) from err
     if log:
         _LOGGER.debug("Config reply: %s", result.hex())
     await _stop_notify_quietly(client)

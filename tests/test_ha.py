@@ -1,11 +1,13 @@
 """Config flow and update entity tests."""
 
+import asyncio
 from contextlib import asynccontextmanager, contextmanager
 from unittest.mock import patch
 
 import pytest
 import voluptuous as vol
 from bleak.backends.device import BLEDevice
+from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER
 from homeassistant.const import CONF_ADDRESS
@@ -24,6 +26,7 @@ from custom_components.pvvx_ota.firmware import FirmwareSource, parse_catalog
 from .fake_gatt import FakeClient
 from .test_ota import CATALOG, image
 from .translated import raises_key
+from .waits import settle
 
 MAC = "A4:C1:38:00:00:01"
 
@@ -69,6 +72,21 @@ def flow_conn(client):
     return patch(FLOW_CONN, fake)
 
 
+class _NoConfigChar(FakeClient):
+    async def start_notify(self, char, cb):
+        raise BleakCharacteristicNotFoundError(char)
+
+
+class _NeverAcknowledges(FakeClient):
+    async def write_gatt_char(self, *_a, **_k):
+        await asyncio.sleep(10)
+
+
+class _DroppedLink(FakeClient):
+    async def start_notify(self, char, cb):
+        raise BleakError("Disconnected")
+
+
 async def test_flow_bluetooth_confirmed_by_connecting(hass: HomeAssistant, enable_bluetooth):
     r = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc(service_data=BTHOME)
@@ -101,7 +119,35 @@ async def test_flow_bthome_non_pvvx_rejected(hass: HomeAssistant, enable_bluetoo
         patch("custom_components.pvvx_ota.config_flow.read_cfg", fast_read_cfg),
     ):
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    # acknowledged the write over a live link and never answered (ATC1441 style): not pvvx, no retry loop
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "not_pvvx", r
+
+
+async def test_flow_missing_config_characteristic_is_not_pvvx(hass: HomeAssistant, enable_bluetooth):
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+    with flow_conn(_NoConfigChar()):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "not_pvvx", r
+
+
+async def test_flow_silence_before_the_write_is_acknowledged_allows_retry(hass: HomeAssistant, enable_bluetooth):
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+    with (
+        flow_conn(_NeverAcknowledges()),
+        patch("custom_components.pvvx_ota.config_flow.read_cfg", fast_read_cfg),
+    ):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    assert r["type"] is FlowResultType.FORM and r["errors"] == {"base": "no_reply"}, r
+
+
+async def test_flow_link_error_while_probing_allows_retry(hass: HomeAssistant, enable_bluetooth):
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=svc())
+    with flow_conn(_DroppedLink()):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    assert r["type"] is FlowResultType.FORM and r["errors"] == {"base": "no_reply"}
+    with flow_conn(FakeClient()), patch("custom_components.pvvx_ota.async_setup_entry", return_value=True):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    assert r["type"] is FlowResultType.CREATE_ENTRY
 
 
 async def test_flow_encrypted_advert_without_name(hass: HomeAssistant, enable_bluetooth):
@@ -163,7 +209,7 @@ def patch_catalog(cat=None):
     async def _get(self):
         return cat
 
-    async def _dl(self, path):
+    async def _dl(self, path, board=None, version=None):
         return image(500)
 
     return (
@@ -324,7 +370,7 @@ async def test_a_second_flash_waits_for_the_lock_instead_of_being_refused(hass: 
         task = hass.async_create_task(
             hass.services.async_call("update", "install", {"entity_id": ENTITY}, blocking=True)
         )
-        await asyncio.sleep(0.05)
+        await settle()
         assert not task.done()  # waiting, not refused
         assert hass.states.get(ENTITY).attributes["in_progress"] is True
         assert hass.states.get(ENTITY).attributes["queued_position"] == 1

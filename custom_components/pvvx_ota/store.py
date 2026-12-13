@@ -27,6 +27,7 @@ from homeassistant.util import dt as dt_util
 
 from . import calib as calibmod
 from . import clock as clockmod
+from . import comfort as comfortmod
 from . import config as cfgmod
 from . import drift as driftmod
 from . import services as servicesmod
@@ -36,6 +37,7 @@ from .const import (
     CONF_BONDED_SCANNER,
     CONF_CALIB_KNOWN,
     CONF_CARRY_CALIB,
+    CONF_CARRY_COMFORT,
     CONF_CARRY_STEP,
     CONF_CLOCK_LAST_SET,
     CONF_HW_ID,
@@ -132,6 +134,9 @@ class _CarryWork:
     step_done: bool = (
         False  # the sensor answered the write (right or wrong): not part of ``finished``, no retry of its own
     )
+    comfort: bytes | None = None  # the carried comfort parameters (8 bytes of command 0x20)
+    comfort_done: bool = False
+    comfort_lost: bool = False  # the sensor does not take them (no such command, or it reports other values): no retry
 
     def __post_init__(self) -> None:
         self.settings_done = not self.changes and self.block is None
@@ -141,6 +146,7 @@ class _CarryWork:
         return (
             (self.key is None or self.key_done)
             and (self.calib is None or self.calib_done or self.calib_lost)
+            and (self.comfort is None or self.comfort_done or self.comfort_lost)
             and self.settings_done
         )
 
@@ -203,10 +209,19 @@ class ConfigStore:
         self._closed = True
         self._pending = {}
 
+    def async_stop(self) -> None:
+        """Home Assistant is stopping: a waiting batch and the first read are cancelled now (callers waiting for the batch get
+        the unloaded error), not left for the shutdown to cancel."""
+        self.async_close()
+        for task in (self._flush, self.first_read):
+            if task is not None and not task.done():
+                task.cancel()
+
     @property
     def reload_busy(self) -> bool:
-        """This sensor is being flashed or its post-flash check is pending: an unload now would cancel the work."""
-        return self.flashing or self.session is not None
+        """This sensor is being flashed or its post-flash check is pending (also after a restart, before the resumed check has
+        opened its session: the marker is still in the entry): an unload now would cancel the work."""
+        return self.flashing or self.session is not None or CONF_VERIFY_PENDING in self.entry.data
 
     @callback
     def async_reload_when_idle(self, still_needed: Callable[[], bool]) -> None:
@@ -385,9 +400,15 @@ class ConfigStore:
             self._clear_issue("tx_power_vbat_coin_cell")
         self._check_stranded_carry(raw)
         if ver is not None and (self.entry.data.get(CONF_VERSION), self.entry.data.get(CONF_HW_ID)) != (ver, hw):
+            had_coef = (self.entry.data.get(CONF_VERSION) or 0) >= calibmod.MIN_VERSION
             self.hass.config_entries.async_update_entry(
                 self.entry, data={**self.entry.data, CONF_VERSION: ver, CONF_HW_ID: hw}
             )
+            if (ver >= calibmod.MIN_VERSION) != had_coef:
+                # the offset numbers exist from 4.8 on and are created at setup only: reload so they appear or go
+                self.async_reload_when_idle(
+                    lambda: ((self.entry.data.get(CONF_VERSION) or 0) >= calibmod.MIN_VERSION) != had_coef
+                )
         self.async_notify()
 
     def _check_stranded_carry(self, raw: bytes) -> None:
@@ -463,11 +484,14 @@ class ConfigStore:
         (the sensor now shows the post-flash block) and the key and coefficients its session carries move to the new one."""
         old = self.session if inherit else None
         carried = (
-            None if old is None else (old.carry_key, old.carry_calib, old.carry_active, old.carry_step)
+            None
+            if old is None
+            else (old.carry_key, old.carry_calib, old.carry_active, old.carry_step, old.carry_comfort)
         )  # read before end_session clears them
         prior_snapshot = self.snapshot  # what a flash that fails before the end marker puts back
         persisted = calibmod.load(self.entry.data.get(CONF_CARRY_CALIB)) if inherit else None
         persisted_step = self._persisted_step() if inherit else None
+        persisted_comfort = self._persisted_comfort() if inherit else None
         self.end_session(keep_persisted_calib=inherit)
         if inherit and self.snapshot:
             self._set_snapshot_flags(
@@ -477,19 +501,25 @@ class ConfigStore:
             self.take_snapshot()
         session = self.session = FlashSession(self)
         session.prior_snapshot = prior_snapshot
-        key, calib, active, step = carried if carried is not None else (None, None, False, None)
+        key, calib, active, step, comfort = carried if carried is not None else (None, None, False, None, None)
         if inherit and calib is None:
             calib = persisted  # after a restart the coefficients are in the entry data only
         if inherit and step is None:
             step = persisted_step
+        if inherit and comfort is None:
+            comfort = persisted_comfort
         if step is not None:
             session.set_carry_step(step)
+        if comfort is not None:
+            session.set_carry_comfort(comfort)
         if key is not None:
             session.set_carry_key(key)
         if calib is not None:
             session.set_carry_calib(calib)
         session.carry_active = active
-        session.inherited = inherit and (key is not None or calib is not None or step is not None or active)
+        session.inherited = inherit and (
+            key is not None or calib is not None or step is not None or comfort is not None or active
+        )
         session.transfer_task = asyncio.current_task()
         session.transferring = True
         return session
@@ -505,6 +535,12 @@ class ConfigStore:
             self._settle()
         elif self.snapshot != prior:
             self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_SNAPSHOT: prior})
+
+    def after_flash_crashed(self, carried: bool) -> None:
+        """The after-flash work raised something unexpected: if a key was carried over the EEPROM boundary (``carried``, read
+        before the work, which drops the carry itself) it is not known to be written, so the user is told the key was replaced."""
+        if self.entry_alive and carried:
+            self._issue("encryption_key_replaced")
 
     def settle_failed_flash(self) -> None:
         """The check found the old version: the image was not applied, so the snapshot of that flash has nothing to compare."""
@@ -559,14 +595,38 @@ class ConfigStore:
             self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_CARRY_CALIB: data})
 
     def drop_persisted_calib(self) -> None:
-        """Drop what the entry data keeps for the boundary: the coefficients and the tick step."""
-        if self.entry_alive and (CONF_CARRY_CALIB in self.entry.data or CONF_CARRY_STEP in self.entry.data):
-            data = {k: v for k, v in self.entry.data.items() if k not in (CONF_CARRY_CALIB, CONF_CARRY_STEP)}
+        """Drop what the entry data keeps for the boundary: the coefficients, the tick step and the comfort parameters."""
+        kept = (CONF_CARRY_CALIB, CONF_CARRY_STEP, CONF_CARRY_COMFORT)
+        if self.entry_alive and any(k in self.entry.data for k in kept):
+            data = {k: v for k, v in self.entry.data.items() if k not in kept}
             self.hass.config_entries.async_update_entry(self.entry, data=data)
 
     def persist_carry_step(self, step: int) -> None:
         if self.entry_alive and self.entry.data.get(CONF_CARRY_STEP) != step:
             self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_CARRY_STEP: step})
+
+    def persist_carry_comfort(self, params: bytes) -> None:
+        if self.entry_alive and self.entry.data.get(CONF_CARRY_COMFORT) != params.hex():
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, CONF_CARRY_COMFORT: params.hex()}
+            )
+
+    def _persisted_comfort(self) -> bytes | None:
+        value = self.entry.data.get(CONF_CARRY_COMFORT)
+        try:
+            params = bytes.fromhex(value) if isinstance(value, str) else None
+        except ValueError:
+            return None
+        return params if params is not None and len(params) == comfortmod.LEN else None
+
+    def comfort_not_carried(self, params: bytes | None = None) -> None:
+        """The comfort parameters kept for the boundary were not written back (the sensor refused them, or the window is over):
+        a repair issue names the lost limits; the parameters themselves are not offered again (set them with TelinkMiFlasher)."""
+        params = params or self._persisted_comfort()
+        _LOGGER.warning("%s: the comfort parameters could not be carried over the flash", self.name)
+        if params is not None:
+            t_lo, t_hi, h_lo, h_hi = comfortmod.limits(params)
+            self._issue("comfort_not_carried", temp_low=t_lo, temp_high=t_hi, humi_low=h_lo, humi_high=h_hi)
 
     def _persisted_step(self) -> int | None:
         step = self.entry.data.get(CONF_CARRY_STEP)
@@ -593,6 +653,22 @@ class ConfigStore:
             fixable=keep,
             text="calibration_not_carried_fixable" if keep else None,
             **self.lost_offsets(coef),
+        )
+
+    def calibration_old_firmware(self, snap: dict[str, Any], new_version: int | None) -> None:
+        """A flash from 4.2-4.6 to 4.7 or later: the offsets those versions keep in the configuration block are gone (the new
+        firmware keeps its calibration elsewhere and nothing writes the old values there): a repair issue names them."""
+        old = cfgmod.block_offsets(_snapshot_block(snap))
+        if old is None or new_version is None or new_version < cfgmod.BLOCK_OFFSETS_BELOW:
+            return
+        _LOGGER.warning("%s: the flash dropped the temperature/humidity offsets the old firmware kept", self.name)
+        self._issue(
+            "calibration_not_carried",
+            text="calibration_not_carried_old_firmware"
+            if new_version >= calibmod.MIN_VERSION
+            else "calibration_not_carried_old_firmware_47",
+            temperature=f"{old[0]:+.1f}",
+            humidity=f"{old[1]:+.1f}",
         )
 
     @staticmethod
@@ -659,6 +735,7 @@ class ConfigStore:
             )
         await self._carry_calib_read(client, raw, session)
         await self._carry_step_read(client, session)
+        await self._carry_comfort_read(client, raw, session)
         if not cfgmod.is_verified(raw) or cfgmod.get(raw, "adv_crypto") != 1:
             return
         session.carry_active = True
@@ -711,6 +788,29 @@ class ConfigStore:
             _LOGGER.debug(
                 "%s: the clock tick step is nominal or out of range (%s), nothing to carry over", self.name, step
             )
+
+    async def _carry_comfort_read(self, client: Any, raw: bytes, session: FlashSession) -> None:
+        """Before a flash across the EEPROM rewrite: keep the comfort parameters (command 0x20) if they are not the defaults (the
+        rewrite resets them). Not on a board without a screen or a version below ``comfortmod.MIN_VERSION``. Non-fatal: a failed
+        read, or an answer without parameters, just means nothing is carried."""
+        if (
+            not cfgmod.is_verified(raw)
+            or (cfgmod.version_of(raw) or 0) < comfortmod.MIN_VERSION
+            or servicesmod.has_screen(self.entry) is False
+        ):
+            return
+        try:
+            params = comfortmod.parse(
+                await send_command(client, comfortmod.build_read(), comfortmod.CMD_COMFORT, timeout=CLOCK_TIMEOUT)
+            )
+        except (OtaError, comfortmod.ComfortError) as err:
+            _LOGGER.debug("%s: the comfort parameters could not be read before the flash: %s", self.name, err)
+            return
+        if params != comfortmod.DEFAULT:
+            session.set_carry_comfort(params)
+            _LOGGER.debug("%s: the comfort parameters are carried over the flash", self.name)
+        else:
+            _LOGGER.debug("%s: the comfort parameters are the defaults, nothing to carry over", self.name)
 
     async def _read_calib(self, client: Any, raw: bytes) -> None:
         """Read the sensor coefficients in the connection we have anyway (non-fatal: older firmware lacks them)."""
@@ -959,14 +1059,33 @@ class ConfigStore:
             # a batch is on the wire already and cannot take these changes: let it finish (its result belongs to its own
             # callers), then they go out in the next batch
             try:
-                await asyncio.shield(self._flush)
+                await self._await_flush()
             except Exception:  # noqa: BLE001 - reported to the callers of that batch
                 pass
         if self._pending and (self._flush is None or self._flush.done()):
-            self._flush = self.hass.async_create_task(self._flush_batch())
+            self._flush = self.entry.async_create_background_task(
+                self.hass, self._flush_batch(), "pvvx_ota batch write"
+            )
             self._flush.add_done_callback(self._flush_done)
         if self._flush is not None:
-            await asyncio.shield(self._flush)
+            await self._await_flush()
+
+    async def _await_flush(self) -> None:
+        """Wait for the batch task. The entry cancels its background tasks on unload: a caller whose batch was cancelled that
+        way (not the caller itself) gets the same error as one whose batch woke after ``async_close``: nothing was written."""
+        flush = self._flush
+        assert flush is not None
+        try:
+            await asyncio.shield(flush)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if flush.cancelled() and self._closed and (task is None or not task.cancelling()):
+                _LOGGER.debug("%s: entry unloaded, the waiting batch was dropped", self.name)
+                raise self._unloaded_error() from None
+            raise
+
+    def _unloaded_error(self) -> HomeAssistantError:
+        return ha_error("setting_not_written_unloaded", name=self.name)
 
     def _flush_done(self, task: asyncio.Task[None]) -> None:
         """Retrieve the flush task's exception: when every caller waiting for it was cancelled (a service call that timed
@@ -980,7 +1099,7 @@ class ConfigStore:
         changes, self._pending = self._pending, {}
         if self._closed or not self.entry_alive:
             _LOGGER.debug("%s: entry unloaded or removed, %d pending change(s) dropped", self.name, len(changes))
-            return
+            raise self._unloaded_error()
         self._writing = True
         try:
             await self._write(changes)
@@ -1061,6 +1180,7 @@ class ConfigStore:
             return
         if not snap:
             return
+        self.calibration_old_firmware(snap, cfgmod.version_of(raw or b""))
         try:
             if cfgmod.crosses_eep_boundary(snap.get("version"), cfgmod.version_of(self.raw or b"")):
                 await self._carry_over(snap)  # the flag alone would use the new random key: never the flag-only restore
@@ -1085,6 +1205,9 @@ class ConfigStore:
         step = session.take_carry_step() if session is not None else None
         if step is None:
             step = self._persisted_step()
+        comfort = session.take_carry_comfort() if session is not None else None
+        if comfort is None:
+            comfort = self._persisted_comfort()
         crypto = bool(snap.get("crypto")) and cfgmod.get(self.raw or b"", "adv_crypto") == 0
         work = _CarryWork(
             key=session.carry_key if crypto and session is not None else None,  # kept until the write-back is confirmed
@@ -1093,6 +1216,7 @@ class ConfigStore:
             changes={k: v for k, v in self._restorable(snap).items() if self.value(k) != v},
             step=step,
             block=_snapshot_block(snap),
+            comfort=comfort,
         )
         await self._carry_retried(work)
         if crypto:
@@ -1118,6 +1242,11 @@ class ConfigStore:
                 self.clear_calibration_issue()
             else:
                 self.calibration_not_carried(calib, writable=not work.calib_lost)
+        if comfort is not None:
+            if work.comfort_done:
+                self._clear_issue("comfort_not_carried")
+            else:
+                self.comfort_not_carried(comfort)
         if not work.settings_done:
             _LOGGER.warning("%s: settings could not be carried over the flash", self.name)
         if self._matches_snapshot(self.raw):
@@ -1147,6 +1276,8 @@ class ConfigStore:
                     await self._carry_calib_step(client, work.calib, work)
                 if not work.settings_done:
                     raw = await self._carry_settings_step(client, raw, work)
+                if work.comfort is not None and not (work.comfort_done or work.comfort_lost):
+                    await self._carry_comfort_step(client, work)
                 if work.step is not None and not work.step_done:
                     await self._carry_step_step(client, work)  # before the clock is set
                 await self._read_services(client, raw)  # the firmware version changed: the bitmap is read again
@@ -1231,6 +1362,31 @@ class ConfigStore:
                 work.step,
                 stored,
             )
+
+    async def _carry_comfort_step(self, client: Any, work: _CarryWork) -> None:
+        """Write the carried comfort parameters (command 0x20, exactly 8 bytes) and compare the sensor's reply, which is what it
+        holds now. A connection that fails is tried again with the rest; a sensor that answers without parameters or reports
+        other values is not asked again."""
+        assert work.comfort is not None
+        try:
+            stored = comfortmod.parse(
+                await send_command(
+                    client, comfortmod.build_write(work.comfort), comfortmod.CMD_COMFORT, timeout=CLOCK_TIMEOUT
+                )
+            )
+        except OtaError as err:
+            _LOGGER.warning("%s: the comfort parameters could not be written back after the flash: %s", self.name, err)
+            return
+        except comfortmod.ComfortError as err:
+            _LOGGER.warning("%s: the comfort parameters are not carried over: %s", self.name, err)
+            work.comfort_lost = True
+            return
+        if stored == work.comfort:
+            work.comfort_done = True
+            _LOGGER.info("%s: the comfort parameters were carried over the flash", self.name)
+        else:
+            _LOGGER.warning("%s: the sensor did not keep the comfort parameters after the flash", self.name)
+            work.comfort_lost = True
 
     async def _carry_settings_step(self, client: Any, raw: bytes, work: _CarryWork) -> bytes:
         """Write the settings from before the flash back: every byte of the old block whose meaning both firmware versions share
@@ -1590,11 +1746,19 @@ class ConfigStore:
             raw = await read_cfg_raw(client)
             cfgmod.require_verified(raw)
             self.set_raw(raw)
+            took_snapshot = self.settled
             if (
-                self.settled
+                took_snapshot
             ):  # an unsettled snapshot (a flash not yet compared or restored) stays: it holds the older settings
                 self.take_snapshot()  # the user may bring the old settings back with the restore button
-            echoed = await send_command(client, b"\x56", 0x55)
+            try:
+                echoed = await send_command(client, b"\x56", 0x55)
+            except BaseException:
+                if took_snapshot:
+                    # not known whether the reset was applied (the echo may be lost): the snapshot stays for Restore and counts
+                    # as compared, so the next read settles it when nothing differs
+                    self._set_snapshot_flags(compared=True)
+                raise
         self.set_raw(echoed)
         snap = self.snapshot
         if not self._matches_snapshot(echoed) or (snap and snap.get("crypto") and not cfgmod.get(echoed, "adv_crypto")):

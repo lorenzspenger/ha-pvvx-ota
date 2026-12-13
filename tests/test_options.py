@@ -26,6 +26,7 @@ async def test_options_form_defaults_save_and_keep_the_beta_switch(hass: HomeAss
             CONF_MIN_BATTERY_V: 2.5,
             CONF_AUTO_CLOCK_SYNC: True,
             CONF_AUTO_RESTORE_ENCRYPTION: True,
+            "offer_unverified": False,
             "device_poll_interval": "3d",
         }
         r = await hass.config_entries.options.async_configure(
@@ -34,6 +35,7 @@ async def test_options_form_defaults_save_and_keep_the_beta_switch(hass: HomeAss
                 CONF_MIN_BATTERY_V: 2.8,
                 CONF_AUTO_CLOCK_SYNC: False,
                 CONF_AUTO_RESTORE_ENCRYPTION: False,
+                "offer_unverified": True,
                 "device_poll_interval": "1d",
             },
         )
@@ -43,6 +45,7 @@ async def test_options_form_defaults_save_and_keep_the_beta_switch(hass: HomeAss
             CONF_MIN_BATTERY_V: 2.8,
             CONF_AUTO_CLOCK_SYNC: False,
             CONF_AUTO_RESTORE_ENCRYPTION: False,
+            "offer_unverified": True,
             "device_poll_interval": "1d",
         }
         # reopening shows the saved values

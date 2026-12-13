@@ -203,6 +203,23 @@ def carry_block(old: bytes, new: bytes) -> bytes:
     return bytes(out[2:])
 
 
+BLOCK_OFFSETS_BELOW = 0x47  # before 4.7 the temperature/humidity offsets sit in block bytes 4-5 (s8, 0.1 units)
+
+
+def block_offsets(raw: bytes | None) -> tuple[float, float] | None:
+    """The temperature (°C) and humidity (%) offsets kept in the block of a 4.2-4.6 sensor, None when they are zero, the
+    firmware keeps them elsewhere (4.7 and later) or the block is not one of those versions."""
+    if (
+        raw is None
+        or not is_verified(raw)
+        or len(raw) < 6
+        or (version_of(raw) or BLOCK_OFFSETS_BELOW) >= BLOCK_OFFSETS_BELOW
+    ):
+        return None
+    temp, humi = (b - 256 if b > 127 else b for b in raw[4:6])
+    return (temp / 10, humi / 10) if temp or humi else None
+
+
 def version_of(raw: bytes) -> int | None:
     return raw[1] if len(raw) >= 2 and raw[0] == CMD_CFG else None
 

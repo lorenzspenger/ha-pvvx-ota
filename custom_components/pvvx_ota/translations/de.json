@@ -6,6 +6,9 @@
         "description": "Wähle einen pvvx-Sensor, der aktualisiert werden soll.",
         "data": {
           "address": "Gerät"
+        },
+        "data_description": {
+          "address": "Der Sensor, der hinzugefügt werden soll. Es werden nur Sensoren in Reichweite aufgelistet."
         }
       },
       "bluetooth_confirm": {
@@ -16,6 +19,9 @@
         "description": "{name} hat eine PIN und noch kein Proxy hat sich mit ihm gekoppelt. Gib die PIN ein: Home Assistant übergibt sie einem Bluetooth-Proxy, der die Koppel-Aktion anbietet (der Proxy koppelt mit dem Sensor und behält die Kopplung). Das dauert etwa 30 bis 40 Sekunden. Die PIN wird in diesem Eintrag gespeichert, damit die Kopplung wiederholt werden kann, falls der Proxy sie verliert.",
         "data": {
           "pin": "PIN (1 bis 999999)"
+        },
+        "data_description": {
+          "pin": "Die PIN, die am Sensor gesetzt ist (1 bis 999999). Home Assistant gibt sie dem Proxy, der sich mit dem Sensor koppelt."
         }
       },
       "reauth_confirm": {
@@ -23,6 +29,9 @@
         "description": "{name} verweigert die Verbindung und für ihn ist keine PIN gespeichert (oder die gespeicherte funktioniert nicht mehr), daher ging die Kopplung mit dem Bluetooth-Proxy verloren. Gib die PIN ein: Home Assistant übergibt sie einem Proxy, der die Koppel-Aktion anbietet und den Sensor neu koppelt. Das dauert etwa 30 bis 40 Sekunden.",
         "data": {
           "pin": "PIN (1 bis 999999)"
+        },
+        "data_description": {
+          "pin": "Die PIN, die am Sensor gesetzt ist (1 bis 999999). Sie wird wieder in diesem Eintrag gespeichert und zum Koppeln des Sensors mit einem Proxy benutzt."
         }
       },
       "reconfigure": {
@@ -30,6 +39,9 @@
         "description": "Koppelt {name} mit seiner PIN über einen Proxy, der die Koppel-Aktion anbietet, und speichert die PIN, damit Home Assistant ihn selbst neu koppeln kann, falls der Proxy die Kopplung verliert. Nutze das, um die PIN zu speichern, einen Sensor zu koppeln, der seine PIN erst nach dem Hinzufügen bekam, oder die Kopplung auf einen anderen Proxy zu verlegen. Das dauert etwa 30 bis 40 Sekunden.",
         "data": {
           "pin": "PIN (1 bis 999999)"
+        },
+        "data_description": {
+          "pin": "Die PIN, die am Sensor gesetzt ist (1 bis 999999). Sie wird in diesem Eintrag gespeichert und zum Koppeln des Sensors mit einem Proxy benutzt."
         }
       }
     },
@@ -42,11 +54,13 @@
       "reauth_successful": "Die PIN wurde gespeichert und der Sensor ist neu gekoppelt.",
       "reconfigure_successful": "Die PIN wurde gespeichert und der Sensor ist gekoppelt.",
       "no_pairing_proxy": "Kein Proxy, der diesen Sensor hört, bietet die Koppel-Aktion an. Füge das Koppel-Paket zu einem Proxy hinzu (siehe docs/pin-sensors.md im Repository der Integration) und versuche es erneut.",
-      "no_pin": "Dieser Sensor hat keine PIN; hier ist nichts zu tun."
+      "no_pin": "Dieser Sensor hat keine PIN; hier ist nichts zu tun.",
+      "already_in_progress": "Die Einrichtung dieses Geräts läuft bereits."
     },
     "error": {
       "firmware_busy": "Ein Firmware-Vorgang (Flashen oder Alle aktualisieren) läuft gerade an einem anderen Sensor. Versuche es erneut, wenn er beendet ist.",
       "cannot_connect": "Verbindung zum Sensor nicht möglich (die Verbindung kam innerhalb von etwa 25 Sekunden nicht zustande). pvvx-Sensoren sind nur zeitweise verbindbar; auch ein schwaches Signal oder ein ausgelasteter Proxy kann die Ursache sein. Bitte eine Minute warten und es erneut versuchen. Klappt es weiterhin nicht und hat der Sensor eine PIN, entferne die PIN und füge ihn erneut hinzu.",
+      "no_reply": "Der Sensor ist nicht erreichbar. Stelle ihn näher an einen Proxy und versuche es erneut.",
       "unexpected": "Unerwarteter Fehler: {error}. Den Traceback findest du im Home-Assistant-Log (pvvx_ota).",
       "pin_wrong": "Der Proxy hat mit der PIN gekoppelt, aber {name} verweigert die Verbindung weiterhin. Das Problem liegt am Sensor, meist ein alter Kopplungseintrag oder alte Firmware. Einmalig mit TelinkMiFlasher ({flasher_url}) in der Nähe des Sensors beheben: 1) verbinden und die Firmware auf die neueste Version aktualisieren, 2) die PIN auf 0 setzen und speichern, dann die PIN wieder setzen (das leert den Kopplungsspeicher des Sensors), 3) den Sensor hier erneut hinzufügen.",
       "no_pairing_proxy": "Kein Proxy, der diesen Sensor hört, bietet die Koppel-Aktion noch an. Siehe docs/pin-sensors.md im Repository der Integration.",
@@ -68,7 +82,7 @@
         },
         "force": {
           "name": "Erzwingen",
-          "description": "Auch flashen, wenn die Batteriespannung unter 2,5 V liegt."
+          "description": "Auch flashen, wenn die Batteriespannung unter dem in den Optionen eingestellten Grenzwert liegt (Standard 2,5 V). Ist die Spannung unbekannt, wird ohnehin nicht abgelehnt."
         },
         "skip_board_check": {
           "name": "Board-Prüfung überspringen",
@@ -82,7 +96,7 @@
       "fields": {
         "force": {
           "name": "Erzwingen",
-          "description": "Auch flashen, wenn die Batteriespannung unter 2,5 V liegt."
+          "description": "Auch flashen, wenn die Batteriespannung unter dem in den Optionen eingestellten Grenzwert liegt (Standard 2,5 V). Ist die Spannung unbekannt, wird ohnehin nicht abgelehnt."
         },
         "version": {
           "name": "Version",
@@ -169,6 +183,9 @@
     "not_pvvx": {
       "message": "{name}: Dieses Gerät hat nicht wie pvvx-Custom-Firmware geantwortet."
     },
+    "sensor_no_reply": {
+      "message": "{name}: Der Sensor hat nicht geantwortet (schwache oder abgebrochene Bluetooth-Verbindung). Stelle ihn näher an einen Proxy und versuche es erneut."
+    },
     "unrecognised_reply": {
       "message": "{name}: Die Antwort auf die Versionsabfrage wurde nicht erkannt. Ist das die pvvx-Firmware?"
     },
@@ -184,6 +201,9 @@
     "battery_low": {
       "message": "{name}: Die Batterie hat {volts} V und liegt unter dem Grenzwert von {limit} V. Wechsle zuerst die Batterie oder rufe die Aktion mit force: true erneut auf."
     },
+    "ha_stopping": {
+      "message": "{name}: Home Assistant wird gerade beendet, der Vorgang wurde nicht gestartet."
+    },
     "queue_timeout": {
       "message": "{name}: Länger als {hours} h auf die vorherigen Firmware-Vorgänge gewartet."
     },
@@ -191,22 +211,25 @@
       "message": "Flashen von {name} fehlgeschlagen: {error}"
     },
     "flash_failed_timeout": {
-      "message": "Flashen von {name} fehlgeschlagen: Der Sensor hat nicht rechtzeitig geantwortet. Der Sensor behält seine alte Firmware; versuche es erneut oder stelle einen Bluetooth-Proxy näher auf."
+      "message": "Flashen von {name} fehlgeschlagen: Der Sensor hat nicht rechtzeitig geantwortet. Der Sensor behält seine alte Firmware; versuche es erneut oder stelle einen Bluetooth-Proxy näher auf. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_link_lost": {
-      "message": "Flashen von {name} fehlgeschlagen: Die Bluetooth-Verbindung ist während der Übertragung abgebrochen. Der Sensor behält seine alte Firmware; versuche es erneut oder stelle einen Bluetooth-Proxy näher auf."
+      "message": "Flashen von {name} fehlgeschlagen: Die Bluetooth-Verbindung ist während der Übertragung abgebrochen. Der Sensor behält seine alte Firmware; versuche es erneut oder stelle einen Bluetooth-Proxy näher auf. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_slow_link": {
-      "message": "Flashen von {name} fehlgeschlagen: Die Bluetooth-Verbindung ist zu langsam. Die Übertragung wurde vor dem Ende abgebrochen und der Sensor behält seine alte Firmware; stelle einen Bluetooth-Proxy näher auf und versuche es erneut."
+      "message": "Flashen von {name} fehlgeschlagen: Die Bluetooth-Verbindung ist zu langsam. Die Übertragung wurde vor dem Ende abgebrochen und der Sensor behält seine alte Firmware; stelle einen Bluetooth-Proxy näher auf und versuche es erneut. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_unverified": {
       "message": "Das Flashen von {name} endete ohne klares Ergebnis: Die Firmware wurde möglicherweise übernommen, möglicherweise nicht. Die Version wird in Kürze erneut gelesen; die Meldung „Flash wurde möglicherweise nicht übernommen“ zeigt das Ergebnis."
     },
     "flash_failed_download": {
-      "message": "Flashen von {name} fehlgeschlagen: Die Firmware-Liste oder das Firmware-Image konnte nicht geladen werden oder hat die Prüfungen nicht bestanden. Es wurde nichts an den Sensor gesendet; siehe Protokoll und versuche es später erneut."
+      "message": "Flashen von {name} fehlgeschlagen: Die Firmware-Liste oder das Firmware-Image konnte nicht geladen werden oder hat die Prüfungen nicht bestanden (zum Beispiel gehört das Image nicht zu diesem Sensor). Es wurde nichts an den Sensor gesendet; siehe Protokoll und versuche es später erneut."
     },
     "flash_failed_unloaded": {
       "message": "Das Flashen von {name} wurde abgebrochen: Die Integration wurde vor der Ende-Markierung entladen. Der Sensor behält seine alte Firmware; versuche es erneut."
+    },
+    "setting_not_written_unloaded": {
+      "message": "{name}: Die Integration wurde entladen, bevor die Einstellung geschrieben wurde. Am Sensor wurde nichts geändert; versuche es erneut."
     },
     "calibration_not_written": {
       "message": "Der Sensor hat die gespeicherte Kalibrierung von {name} nicht übernommen. Prüfe, ob er in Reichweite ist, und versuche es erneut."
@@ -289,6 +312,12 @@
     "version_not_available": {
       "message": "Die Firmware {version} kann auf {name} ({board}) nicht installiert werden: Für das Board und die Hardware dieses Sensors gibt es kein geprüftes Image davon. Wählbare Versionen: {allowed}."
     },
+    "no_verified_firmware": {
+      "message": "Auf {name} kann keine Firmware ohne Versionsangabe installiert werden: Für das Board gibt es kein geprüftes Firmware-Image."
+    },
+    "installed_newer_than_offered": {
+      "message": "{name} läuft mit Firmware {installed}, die neuer ist als die neueste geprüfte Version ({offered}). Es wurde nichts geflasht, der Sensor wird also nicht auf eine ältere Version zurückgesetzt. Willst du {offered} trotzdem flashen, gib die Version an."
+    },
     "version_board_unknown": {
       "message": "Das Board von {name} lässt sich nicht bestimmen, daher kann keine bestimmte Version gewählt werden: {error}"
     },
@@ -360,15 +389,15 @@
     },
     "flash_failed_timeout": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
-      "description": "Der Sensor hat beim letzten Firmware-Vorgang nicht rechtzeitig geantwortet. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+      "description": "Der Sensor hat beim letzten Firmware-Vorgang nicht rechtzeitig geantwortet. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_link_lost": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
-      "description": "Die Bluetooth-Verbindung ist bei der letzten Firmware-Übertragung abgebrochen. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+      "description": "Die Bluetooth-Verbindung ist bei der letzten Firmware-Übertragung abgebrochen. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_slow_link": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
-      "description": "Die Bluetooth-Verbindung war für die letzte Firmware-Übertragung zu langsam; sie wurde vor dem Ende abgebrochen. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+      "description": "Die Bluetooth-Verbindung war für die letzte Firmware-Übertragung zu langsam; sie wurde vor dem Ende abgebrochen. Der Sensor behält seine alte Firmware. Stelle einen Bluetooth-Proxy näher auf und versuche es erneut; die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_unverified": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
@@ -376,7 +405,7 @@
     },
     "flash_failed_connect": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
-      "description": "Home Assistant konnte sich für den letzten Firmware-Vorgang nicht mit dem Sensor verbinden, es wurde also nichts gesendet und der Sensor behält seine alte Firmware. pvvx-Sensoren sind nur zeitweise verbindbar; prüfe, ob ein Bluetooth-Proxy den Sensor hört, und versuche es erneut. Die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst."
+      "description": "Home Assistant konnte sich für den letzten Firmware-Vorgang nicht mit dem Sensor verbinden, es wurde also nichts gesendet und der Sensor behält seine alte Firmware. pvvx-Sensoren sind nur zeitweise verbindbar; prüfe, ob ein Bluetooth-Proxy den Sensor hört, und versuche es erneut. Die Meldung verschwindet nach dem nächsten erfolgreichen Flash oder sobald ein Lesen die neueste Firmware zeigt von selbst. Schlagen mehrere Vorgänge über denselben Proxy hintereinander trotz gutem Signal fehl, starte diesen Proxy neu."
     },
     "flash_failed_download": {
       "title": "{name}: Firmware-Update fehlgeschlagen",
@@ -402,9 +431,21 @@
       "title": "{proxy}: Kopplungspaket veraltet",
       "description": "Das ESPHome-Kopplungspaket auf dem Proxy {proxy} ist älter, als diese Integration erwartet (oder hat keine Version). Die Kopplung funktioniert weiterhin, neuere Funktionen und die genaue Fehlererkennung können aber fehlen. Das Paket in der YAML des Proxys aktualisieren und neu kompilieren (siehe die Dokumentation zu PIN-Sensoren). Die Meldung verschwindet von selbst, sobald der Proxy die aktuelle Version meldet."
     },
+    "comfort_not_carried": {
+      "title": "{name}: Die Komfort-Parameter wurden beim Flash nicht übernommen",
+      "description": "Der Flash hat die Komfort-Parameter des Sensors (den Temperatur- und Feuchtebereich, in dem das Display den fröhlichen Smiley zeigt) auf die Standardwerte zurückgesetzt, und die gespeicherten Werte konnten nicht zurückgeschrieben werden (zum Beispiel, weil Home Assistant neu gestartet ist und der Sensor zu lange nicht erreichbar war). Der Bereich war: Temperatur {temp_low} bis {temp_high} °C, Feuchte {humi_low} bis {humi_high} %. Wenn du ihn geändert hattest, stelle ihn erneut mit TelinkMiFlasher ein. Die Meldung verschwindet, wenn du bei der Reparatur „Ignorieren“ wählst oder ein späterer Flash die Komfort-Parameter übernimmt."
+    },
     "calibration_not_carried": {
       "title": "{name}: Die Kalibrierung wurde beim Flash nicht übernommen",
       "description": "Der Flash hat die Temperatur- und Feuchte-Kalibrierung (Offsets) des Sensors auf die Werkswerte zurückgesetzt, und die gespeicherten Werte konnten nicht zurückgeschrieben werden (zum Beispiel, weil Home Assistant neu gestartet ist und der Sensor zu lange nicht erreichbar war). Die Offsets waren: Temperatur {temperature}, Feuchte {humidity} (? bedeutet unbekannt). Wenn du diesen Sensor kalibriert hattest, stelle sie mit den Zahlen für Temperatur- und Feuchte-Offset erneut ein (aktiviere sie vorher auf der Geräteseite des Sensors). Die Meldung verschwindet, wenn ein Offset gesetzt ist oder ein späterer Flash die Kalibrierung übernimmt."
+    },
+    "calibration_not_carried_old_firmware": {
+      "title": "{name}: Die Kalibrierungs-Offsets wurden beim Flash nicht übernommen",
+      "description": "Der Sensor lief mit einer Firmware älter als 4.7, die die Temperatur- und Feuchte-Kalibrierung (Offsets) im Konfigurationsblock speichert, und die neue Firmware übernimmt sie nicht. Die Offsets waren: Temperatur {temperature} °C, Feuchte {humidity} %. Wenn du sie brauchst, stelle sie mit den Zahlen für Temperatur- und Feuchte-Offset erneut ein (aktiviere sie vorher auf der Geräteseite des Sensors). Die Meldung verschwindet, wenn ein Offset gesetzt wird oder du bei der Meldung Ignorieren wählst."
+    },
+    "calibration_not_carried_old_firmware_47": {
+      "title": "{name}: Die Kalibrierungs-Offsets wurden beim Flash nicht übernommen",
+      "description": "Der Sensor lief mit einer Firmware älter als 4.7, die die Temperatur- und Feuchte-Kalibrierung (Offsets) im Konfigurationsblock speichert, und Firmware 4.7 übernimmt sie nicht und hat keine Einstellung dafür. Die Offsets waren: Temperatur {temperature} °C, Feuchte {humidity} %. Aktualisiere auf Firmware 4.8 oder neuer, um sie mit den Zahlen für die Offsets erneut einzustellen. Die Meldung verschwindet, wenn du bei der Meldung Ignorieren wählst."
     },
     "calibration_not_carried_fixable": {
       "title": "{name}: Die Kalibrierung wurde beim Flash nicht übernommen",
@@ -582,12 +623,14 @@
           "min_battery_v": "Mindest-Batteriespannung für einen Flash",
           "auto_clock_sync": "Uhrzeit automatisch setzen",
           "auto_restore_encryption": "BTHome-Verschlüsselung nach einem Flash wieder einschalten",
+          "offer_unverified": "Nicht geprüfte Firmware anbieten",
           "device_poll_interval": "Wie oft die Version des Sensors gelesen wird"
         },
         "data_description": {
           "min_battery_v": "Unterhalb dieser Spannung wird der Flash verweigert (flash_latest und flash_file können das mit force übergehen).",
           "auto_clock_sync": "Prüft die Uhr des Sensors in ohnehin bestehenden Verbindungen. Bei den meisten Sensoren wird sie nach einem Neustart des Sensors oder bei mehr als 60 s Abweichung gestellt, beim MJWSD05MMC und LYWSD02MMC ab mehr als 5 s. Korrigiert außerdem eine zu schnell oder zu langsam laufende Uhr, indem ein im Sensor gespeicherter Kalibrierwert geändert wird.",
           "auto_restore_encryption": "Ein Flash löscht das Verschlüsselungs-Flag; diese Option schaltet es wieder ein, wenn es vorher an war. Über die Grenze 5.7/5.8 bekommt der Sensor außerdem einen neuen zufälligen Schlüssel; der alte Schlüssel wird in beiden Fällen zurückgeschrieben. Ist die Option aus, ist der Schlüssel zurück im Sensor und die Verschlüsselung bleibt aus, bis du sie einschaltest (Wiederherstellen oder set_encryption mit keep_key).",
+          "offer_unverified": "Aus: Es wird nur Firmware angeboten, die diese Integration geprüft hat (die neueste geprüfte Version für die Platine des Sensors); „Alle aktualisieren“ installiert so keine neuere, ungeprüfte Firmware (außer Beta-Firmware, solange der Beta-Schalter an ist). An: Die neueste Version von pvvx wird auch dann angeboten, wenn sie neuer ist, als die Integration kennt; nach so einem Flash werden Verschlüsselung und Einstellungen nicht wiederhergestellt oder geprüft. Eine ausdrückliche Version bei update.install oder flash_latest ist davon nicht betroffen.",
           "device_poll_interval": "Eine Bluetooth-Verbindung pro Sensor. Die Firmware-Liste und die Update-Angebote werden getrennt aktualisiert (alle 12 Stunden, ohne Bluetooth); ein Flash oder die Aktualisieren-Taste lesen den Sensor ohnehin."
         }
       }

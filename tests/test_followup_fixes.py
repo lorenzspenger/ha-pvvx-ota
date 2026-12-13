@@ -48,6 +48,7 @@ from .test_unsettled_flash import (
 from .test_verify_in_progress import entity_of, flashed, start_check
 from .test_verify_resume import capture_timers
 from .translated import raises_key
+from .waits import settle
 
 # -- F1, F3: a second flash that fails early gives back what it took over ------------------------------------
 
@@ -217,7 +218,7 @@ async def test_the_carry_over_waits_for_the_flash_of_another_sensor(hass: HomeAs
         await shared.lock.acquire()
         shared.set_flashing(hass, "AA:BB:CC:00:00:99")  # another sensor's flash holds the lock
         task = hass.async_create_task(store.async_after_flash())
-        await asyncio.sleep(0.1)
+        await settle()
         assert not task.done()  # waiting, no attempt used up
         shared.set_flashing(hass, None)
         shared.lock.release()
@@ -319,7 +320,7 @@ async def test_a_flash_is_refused_while_the_after_flash_work_of_a_settled_flash_
 
         with patch.object(ConfigStore, "async_after_flash", slow):
             await store.async_refresh()  # the read settles the unconfirmed flash, its work starts and waits
-            await asyncio.sleep(0.05)
+            await settle()
             assert store.session is not None and store.session.state == "settling" and carried(store) == OLD_KEY
             with pytest.raises(ServiceValidationError, match="still pending"):
                 await flash(hass)
@@ -344,7 +345,7 @@ async def test_a_restart_case_settles_with_a_session_too(hass: HomeAssistant, en
 
         with patch.object(ConfigStore, "async_after_flash", slow):
             await store.async_refresh()
-            await asyncio.sleep(0.05)
+            await settle()
             assert store.session is not None and store.session.state == "settling"
             gate.set()
             await hass.async_block_till_done()

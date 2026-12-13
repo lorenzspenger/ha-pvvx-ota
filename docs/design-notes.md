@@ -34,9 +34,10 @@ All state of one flash lives in one `FlashSession` (`flash_session.py`), owned b
 - **Which sensor is flashing:** `Shared.flashing_address` holds the address of the sensor whose image is going over (`Shared.flashing` is true for any sensor). `Shared.set_flashing` notifies the stores of all sensors. Availability, *Restore settings from before the last flash or reset* and the stranded-key check are per sensor (`ConfigStore.flashing`); configuration writes, refresh and the buttons stay blocked for all sensors while any flash runs.
 - **Unload or removal during a flash:** before the end marker the transfer task is cancelled (the sensor only applies an image after the end marker, so it keeps its old firmware); the unload waits briefly for the connection and the lock to be released, and the marker is cleared. After the end marker the transfer is not cut off: it ends on its own, writes nothing for the unloaded entry (nothing is scheduled, no marker or issue is written for a removed entry), and the `verify_pending` marker resumes the check at the next setup. The carried key does not survive that, as after a restart.
 - **Carry-over in one connection (N2).** After the version read, `async_after_flash` runs `_carry_over`, which fills a `_CarryWork` (key, whether the flag is wanted, coefficients, the settings that differ) and calls `_carry_attempt`: one connection that writes the key (read back when the reply is lost, `write_key_checked`) and the flag, the coefficients, the settings and then sets the clock as its last step. A failing step does not stop the next one. `_carry_retried` repeats the connection for what is still missing, up to `1 + len(KEY_WRITEBACK_RETRY)` times, and the key stays in the session until `key_done`. Permanent outcomes (a chip type that differs, firmware without the coefficient command, a refused or clamped setting) are not retried. Nothing passes a `clock=` parameter any more. The non-boundary flag restore (`_restore_encryption`) keeps its own connection.
-- **The configuration block is carried byte by byte.** The snapshot keeps the whole block (`"block"` hex); `cfgmod.carry_block` writes back, onto the new firmware's block, bytes 2-3 (flags; the encryption flag stays with the key write-back), 6-10 and 12 (intervals, TX power, latency, LCD step, averaging), and bytes 4-5 (flg3 with the advertising delay, `event_adv_cnt`) only when both versions are 5.1 or newer; byte 11 (hardware) stays the new firmware's. It needs both versions in `VERIFIED_VERSIONS`; a snapshot without `"block"` falls back to the field-based write-back, and the exposed fields are applied on top. Comfort, trigger, reed-switch and the name are separate commands and not carried.
+- **The configuration block is carried byte by byte.** The snapshot keeps the whole block (`"block"` hex); `cfgmod.carry_block` writes back, onto the new firmware's block, bytes 2-3 (flags; the encryption flag stays with the key write-back), 6-10 and 12 (intervals, TX power, latency, LCD step, averaging), and bytes 4-5 (flg3 with the advertising delay, `event_adv_cnt`) only when both versions are 5.1 or newer; byte 11 (hardware) stays the new firmware's. It needs both versions in `VERIFIED_VERSIONS`; a snapshot without `"block"` falls back to the field-based write-back, and the exposed fields are applied on top. Trigger, reed-switch and the name are separate commands and not carried; the comfort parameters are (next note).
 - **The key is written whether or not the option is on (B3).** The option *Switch BTHome encryption back on after a flash* only decides about the flag in the carry-over; the old key is always written back, so the sensor never keeps a random key nobody knows.
 - **The tick step travels with the coefficients.** Before a boundary flash `_carry_step_read` reads command 0x24 in the same connection (boards with time adjust only) and keeps a step that is not nominal and within `MIN_STEP..MAX_STEP` in the session and in `entry.data["carry_step"]` (dropped together with `carry_calib`). `_carry_attempt` writes it once after the settings and before the clock set and compares the reply (INFO, or a WARNING on a mismatch); it is not part of `_CarryWork.finished`, raises no repair issue and goes along only when the connection is repeated for other work.
+- **The comfort parameters travel the same way.** `_carry_comfort_read` (in `prepare_carry`, same connection) reads command 0x20 on a verified version from `comfort.MIN_VERSION` (0x42; the command, struct and defaults are unchanged from 4.2 to 5.9, see carry-remaining-research.md) unless the services bitmap says there is no screen; a reply without parameters (`0x20 0xFF`) or the defaults carry nothing. The 8 bytes are kept in the session and in `entry.data["carry_comfort"]` (hex, dropped with the other carried values). `_carry_comfort_step` writes exactly 8 bytes after the settings and compares the reply (the RAM state); it is part of `_CarryWork.finished`, so a failed connection is retried, but a reply with other values or without parameters sets `comfort_lost` (no retry). Whatever is not done at the end raises the repair issue `comfort_not_carried` with the lost limits (also when the check is dropped as too old); Restore does not know the comfort parameters, they are not part of the snapshot.
 - **The coefficients survive a restart (B2).** `FlashSession.set_carry_calib` writes them (hex, sensor id and chip type, `calib.dump`) to `entry.data["carry_calib"]`; `clear_carry` removes them, which every end of a session does. After a restart the resumed check finds no session carry and `_carry_over` loads them from the entry data (`calib.load`). A marker dropped as stale, or coefficients that could not be written, raise the repair issue `calibration_not_carried` (it names the offsets and is fixable: Submit writes them) and move the data to `entry.data["lost_calib"]`, which stays until written, ignored or an offset is set by hand. A new flash over an unconfirmed one loads `carry_calib` into its session (`begin_flash(inherit=True)`), and a flash that fails before the end marker puts the unconfirmed state, the key and the earlier snapshot back. The key is never persisted.
 - **A flash that fails before the end marker drops `pending_key` (N8)** (`forget_pending_key` in the flash's `finally`), unless the session inherited an earlier unconfirmed flash's carry.
 
@@ -68,7 +69,7 @@ The status is read after every 8th block, as pvvx's TelinkMiFlasher does (`ota.O
 - Before a proxy restart, the same proxy aborted five flashes with "status read timed out" at -49 to -84 dBm; after the restart all runs at 8 to 12 worked.
 
 ## Development
-The design background for PIN pairing and flash speed is in [docs/design-notes.md](docs/design-notes.md). Contributions are welcome.
+The design background for PIN pairing and flash speed is in the sections above. Contributions are welcome.
 
 ```
 uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -r requirements_test.txt
@@ -105,3 +106,31 @@ Some PIN sensors may still refuse the first protected write after a correct pair
   write to BLE characteristic - not connected"); it now needs the link to be open at the write, otherwise the result is `clear not sent`.
 
 - **The settings snapshot is settled after one comparison.** `take_snapshot` stores `settled: false, compared: false` in the entry with the fields. The first comparison is `_first_comparison`, called at the end of `_update_settings_issue` (post-flash check, after the 5.7/5.8 write-back in `_carry_over`) and at the end of `async_reset_defaults`: a match settles the snapshot, a difference sets `compared` and leaves `can_restore` true. A later read that finds no difference (`_clear_fixed_issues`), a successful `async_restore` or an ignored settings repair (`async_watch_issues`, from `EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED` with a `dismissed_version`) settles it too. `can_restore`, `_fields_differ` and `_crypto_lost` are false while settled, so no later change, whoever made it, brings Restore or the repairs back, and a restart needs no read. A flash over an unconfirmed one (`begin_flash(inherit=True)`) resets both flags. A snapshot without the flag (older versions) is migrated in `ConfigStore.__init__`: settled, unless a settings repair of the sensor is open and not ignored.
+
+## Timeouts and limits
+
+| What | Value |
+|---|---|
+| Connect, all retries and proxies | 25 s |
+| One GATT write or configuration command | 10 s |
+| Whole flash | 90 minutes |
+| Image size | at most 128 KiB (BLE OTA); larger images need the web flasher |
+| Data blocks | 16 bytes, write without response, a status read every 8 blocks |
+| Slow-link stop | below 15 blocks/s, judged after the first 3 s of data |
+| After the end marker | the sensor must drop the link; a link that stays up and silent for 10 s ends the flash as unconfirmed, a sensor that keeps answering with status 0 for about 8 s did not reboot |
+| Quiet period after a flash or a reboot | 30 s |
+| Post-flash version check | after 30 s, 8 attempts, 30 s apart |
+| Queue wait | 2 hours |
+| Settings writes | batched within 2 s |
+| Automatic clock tolerance | 60 s (5 s on sensors that do not report the last set) |
+| First read retries | after 5, 15 and 60 minutes |
+| Firmware list | cached 6 hours, refreshed every 12 hours, at most every 10 minutes; while there is none it is retried after 1, 5 and 15 minutes |
+
+## Clock drift details
+
+Implementation notes for the clock drift calibration described in [usage.md](usage.md#clock).
+
+* The new tick step is the old one multiplied by sensor time divided by real time, limited to the range of the time-adjust command (16 timer ticks per ppm, about plus/minus 2048 ppm).
+* The sensor's clock keeps running during a connection, so the host time is taken at the moment of the read, and the new time is taken at the moment of the write.
+* Whether a board has the time-adjust service is read from the sensor's service list (firmware 4.7 and later) or, on older firmware, concluded from the clock reply. While this is not known yet the *Clock drift* sensor is created as before; an entity that exists on a board without it is removed when the integration is next reloaded or Home Assistant restarts, after the first read has found out.
+

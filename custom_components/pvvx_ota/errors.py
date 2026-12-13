@@ -5,7 +5,15 @@ from __future__ import annotations
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError, ServiceValidationError
 
 from .const import DOMAIN
-from .ota import FirmwareFetchError, NotPvvxError, OtaLinkLost, OtaSlowLink, OtaTimeout, OtaUnverified
+from .ota import (
+    FirmwareFetchError,
+    NotPvvxError,
+    OtaLinkLost,
+    OtaSlowLink,
+    OtaTimeout,
+    OtaUnverified,
+    ProbeLinkError,
+)
 
 
 def _placeholders(values: dict[str, object]) -> dict[str, str]:
@@ -42,6 +50,8 @@ def ota_error(name: str, err: Exception) -> HomeAssistantError:
         return ha_error("link_lost", name=name)
     if isinstance(err, OtaSlowLink):
         return ha_error("slow_link", name=name)
+    if isinstance(err, ProbeLinkError):  # before NotPvvxError (its parent)
+        return ha_error("sensor_no_reply", name=name)
     if isinstance(err, NotPvvxError):
         return ha_error("not_pvvx", name=name)
     return ha_error("sensor_error", name=name, error=err)

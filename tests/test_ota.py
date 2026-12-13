@@ -5,16 +5,19 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 
 from custom_components.pvvx_ota import ota
 from custom_components.pvvx_ota.firmware import Catalog, check_local_image, parse_catalog
 
 from .fake_gatt import FakeClient
+from .waits import wait_until
 
 
-def image(n=100, size_ok=True):
-    """A minimal valid Telink image: KNLT at 8, total size at 0x18."""
+def image(n=100, size_ok=True, device_byte=0x0A):
+    """A minimal valid Telink image: KNLT at 8, total size at 0x18, the board byte at 0x14 (default: ATC)."""
     body = bytearray(b"\x00" * 8 + b"KNLT" + bytes(range(256)) * (n // 256 + 1))
+    body[0x14] = device_byte
     body[0x18:0x1C] = len(body).to_bytes(4, "little")
     return bytes(body)
 
@@ -60,6 +63,53 @@ async def test_read_cfg():
 async def test_read_cfg_no_reply():
     with pytest.raises(ota.NotPvvxError):
         await ota.read_cfg(FakeClient(no_reply=True), timeout=0.05)
+
+
+async def test_probe_timeout_and_link_errors_are_probe_link_errors():
+    # (a timeout before the write is acknowledged, and a transport error)
+    class Dropped(FakeClient):
+        async def write_gatt_char(self, *_a, **_k):
+            raise ConnectionError("link lost")
+
+    with pytest.raises(ota.ProbeLinkError, match="ConnectionError"):
+        await ota.read_cfg(Dropped())
+    assert issubclass(ota.ProbeLinkError, ota.NotPvvxError)
+
+
+async def test_missing_characteristic_is_a_plain_not_pvvx():
+    class Missing(FakeClient):
+        async def start_notify(self, char, cb):
+            raise BleakCharacteristicNotFoundError(char)
+
+    with pytest.raises(ota.NotPvvxError) as exc:
+        await ota.read_cfg(Missing())
+    assert not isinstance(exc.value, ota.ProbeLinkError)
+
+
+async def test_timeout_classification_follows_the_acknowledged_write():
+    class NeverAcked(FakeClient):
+        async def write_gatt_char(self, *_a, **_k):
+            await asyncio.sleep(10)
+
+    silent_after_ack = FakeClient(no_reply=True)
+    with pytest.raises(ota.NotPvvxError) as exc:
+        await ota.read_cfg(silent_after_ack, timeout=0.05)
+    assert not isinstance(exc.value, ota.ProbeLinkError)  # acknowledged over a live link, never answered
+    dropped = FakeClient(no_reply=True)
+    dropped.connected_flag = False
+    with pytest.raises(ota.ProbeLinkError):
+        await ota.read_cfg(dropped, timeout=0.05)  # the link is gone
+    with pytest.raises(ota.ProbeLinkError):
+        await ota.read_cfg(NeverAcked(), timeout=0.05)  # never got as far as an acknowledged write
+
+
+async def test_link_loss_texts_containing_not_found_are_link_errors():
+    class BlueZLost(FakeClient):
+        async def start_notify(self, char, cb):
+            raise BleakError("Device 'AA:BB' not found")
+
+    with pytest.raises(ota.ProbeLinkError):
+        await ota.read_cfg(BlueZLost())
 
 
 async def test_flash_ok():
@@ -195,7 +245,7 @@ def test_catalog():
 
 
 def test_local_file_board_check():
-    fw = image()
+    fw = image(device_byte=0x01)
     check_local_image(fw, "MHO_C401_v59.bin", "MHO_C401")
     with pytest.raises(ota.FirmwareError, match="board"):
         check_local_image(fw, "MHO_C401N_v59.bin", "MHO_C401")  # prefix collision
@@ -214,7 +264,7 @@ def test_path_traversal_refused():
 async def test_cancel_propagates():
     c = FakeClient(hang_write_at=3)
     t = asyncio.create_task(ota.flash(c, image()))
-    await asyncio.sleep(0.05)
+    await wait_until(lambda: len(c.writes) == 3)  # it is in the hanging write
     t.cancel()
     with pytest.raises(asyncio.CancelledError):
         await t
@@ -556,3 +606,10 @@ async def test_a_normal_link_is_not_probed_again_or_stopped(monkeypatch):
     c = Paced(0)
     result = await ota.flash(c, image(2000))
     assert c.marker_sent and c.param_requests == 3 and result["blocks"] > 0  # only the three initial requests
+
+
+async def test_silent_probe_on_a_bonded_link_is_still_a_silent_link_error():
+    from custom_components.pvvx_ota.device import SilentLinkError, _verify_link
+
+    with pytest.raises(SilentLinkError):
+        await _verify_link(FakeClient(no_reply=True), "ATC")

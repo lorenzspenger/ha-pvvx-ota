@@ -20,6 +20,7 @@ from .test_eep_boundary import OLD_KEY, REPLACED, carried, sensor
 from .test_lifecycle import flash
 from .test_verify_in_progress import entity_of, flashed, gated_read, start_check
 from .test_verify_resume import capture_timers
+from .waits import settle
 
 # -- B1: a second install while the check of the first one is running -------------------------------------------
 
@@ -36,7 +37,7 @@ async def test_a_flash_is_refused_while_the_check_of_the_one_before_is_running(
         gate, read = gated_read(entity_of(hass))
         with read:
             task = await start_check(entry, start)
-            await asyncio.sleep(0.05)  # the check is in its version read
+            await settle()  # the check is in its version read (blocked on the gate)
             assert not task.done()
             session, writes = store.session, len(client.writes)
             with pytest.raises(ServiceValidationError, match="still pending"):

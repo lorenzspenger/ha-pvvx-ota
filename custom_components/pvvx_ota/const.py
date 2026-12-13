@@ -31,10 +31,12 @@ CONF_CARRY_CALIB = (
 CONF_CARRY_STEP = (
     "carry_step"  # entry data while a flash across the 5.7/5.8 boundary carries the clock tick step (not secret)
 )
+CONF_CARRY_COMFORT = "carry_comfort"  # entry data while a flash across the 5.7/5.8 boundary carries the comfort parameters: 8 bytes as hex (not secret)
 CONF_LOST_CALIB = "lost_calib"  # entry data while the repair issue "calibration not carried" is open: the coefficients to write back (not secret)
 VERIFY_PENDING_MAX_AGE = (
     2 * 3600
 )  # seconds after which a verify_pending marker (a restart long after a flash) is ignored and dropped
+HA_STOP_WAIT = 5.0  # seconds Home Assistant's stop waits for the cancelled flash and background work
 STOP_FLASH_WAIT = 10.0  # seconds an unload waits for a cancelled transfer to let go of the connection and the lock
 POST_FLASH_ATTEMPTS = 8  # attempts before the "flash may not have been applied" issue is raised
 MAX_DOWNLOAD = 0x30000
@@ -52,6 +54,9 @@ CONF_CALIB_KNOWN = (
 CONF_SERVICES = "services"  # entry data: {"version": firmware version byte, "bitmap": services bitmap of command 0x00}; absent until read
 CONF_CLOCK_LAST_SET = "clock_last_set"  # entry data: the 0x23 clock reply carried a last-set time (True) or not (False); absent until read
 CONF_BETA = "beta"  # config entry option: offer beta firmware
+CONF_UNVERIFIED = (
+    "offer_unverified"  # entry option: offer firmware newer than the newest verified release (default off)
+)
 QUEUE_TIMEOUT = 2 * 3600  # seconds a queued firmware operation waits for the ones before it
 MIN_BATTERY_V = 2.5  # volts: below this a flash is refused (unless forced)
 CONF_AUTO_CLOCK_SYNC = "auto_clock_sync"  # entry option: set the sensor clock on connections made anyway (default on)
@@ -79,3 +84,6 @@ PAIR_ATTEMPTS = (
 )
 FLASHER_URL = "https://pvvx.github.io/ATC_MiThermometer/TelinkMiFlasher.html"  # a placeholder in the strings (hassfest: no URLs there)
 WEAK_RSSI = -75  # dBm: below this a flash is likely slow (warned about, never refused)
+
+CONFIG_ENTRY_VERSION = 1  # config entry major version (a newer one is refused by async_migrate_entry)
+CONFIG_ENTRY_MINOR_VERSION = 2  # 1.1 -> 1.2 is a no-op marker before 1.0 freezes the entry data

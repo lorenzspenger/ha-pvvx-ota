@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 from . import firmware_versions as pinned
 from .config import VERIFIED_VERSIONS
 from .const import CATALOG_MIN_INTERVAL, CATALOG_RETRY, CATALOG_TTL, MAX_DOWNLOAD, RAW_URL
-from .ota import FirmwareError, board_of_filename, check_image
+from .ota import FirmwareError, board_of_filename, check_image, version_of_filename
 
 _PATH_RE = re.compile(r"bin/[A-Za-z0-9_-]+\.bin")
 # betafw entries may be full URLs (as in pvvx's web flasher); only pvvx's own GitHub locations are accepted
@@ -81,7 +81,7 @@ def parse_catalog(data: dict[str, Any]) -> Catalog:
             images=tuple(str(x) for x in data["custom"]),
             beta_images=tuple(str(x) for x in data["betafw"]) if isinstance(data.get("betafw"), list) else (),
         )
-    except (KeyError, TypeError, ValueError) as err:
+    except (KeyError, TypeError, ValueError, OverflowError) as err:
         raise FirmwareError(f"unexpected firmware.json format: {err}") from err
 
 
@@ -94,12 +94,34 @@ class Target:
     is_beta: bool = False
     source: str | None = None
     note: str | None = None
+    pinned: bool = False  # an older verified release: its image comes from the pinned table, not from firmware.json
+    held_back: int | None = None  # the newer, unverified release the catalog lists but that is not offered
 
 
-def choose_target(catalog: Catalog, hw_id: int | None, beta_wanted: bool) -> Target:
-    """Stable unless the beta option is on AND a beta image exists for this hardware, passes the same board check
-    as stable images and is newer than the stable release (never a downgrade by itself)."""
-    stable = Target(catalog.version)
+def _stable_target(catalog: Catalog, hw_id: int | None, unverified_ok: bool) -> Target | None:
+    """The catalog's stable release; unless the unverified option is on, the newest verified release that has a pinned
+    image for this sensor's board when the catalog's one is not verified; None when no verified release has an image
+    for the board."""
+    if unverified_ok or catalog.version in VERIFIED_VERSIONS:
+        return Target(catalog.version)
+    try:
+        board: str | None = catalog.board_for(hw_id)
+    except FirmwareError:
+        board = None
+    allowed = installable_versions(board, hw_id)
+    if not allowed:
+        return None
+    return Target(allowed[-1], pinned=True, held_back=catalog.version)
+
+
+def choose_target(catalog: Catalog, hw_id: int | None, beta_wanted: bool, unverified_ok: bool = False) -> Target | None:
+    """The newest verified release unless ``unverified_ok`` (the catalog's stable release, verified or not), or the beta
+    when the beta option is on AND a beta image exists for this hardware, passes the same board check as stable images
+    and is newer than the stable release (never a downgrade by itself). None: nothing is offered (no verified release
+    has an image for this board)."""
+    stable = _stable_target(catalog, hw_id, unverified_ok)
+    if stable is None:
+        return None
     if not beta_wanted:
         return stable
     src, why = catalog.beta_source_for(hw_id)
@@ -129,7 +151,6 @@ class Pin:
     path: str
     sha256: str
     size: int
-    device_byte: int | None  # the board byte of the image header (0x14), None where the table has none for the board
 
     @property
     def url(self) -> str:
@@ -153,7 +174,7 @@ def pin_for(version: int, board: str) -> Pin | None:
     commit = entry[2] if len(entry) > 2 else pinned.RELEASE_COMMITS[version]
     name = f"{board}_v{version:02x}.bin"
     path = name if version <= pinned.FLAT_UNTIL else f"bin/{name}"
-    return Pin(version, board, commit, path, entry[0], entry[1], pinned.DEVICE_BYTE.get(board))
+    return Pin(version, board, commit, path, entry[0], entry[1])
 
 
 def verify_pinned(fw: bytes, pin: Pin) -> None:
@@ -164,8 +185,21 @@ def verify_pinned(fw: bytes, pin: Pin) -> None:
             f"the downloaded image for {pin.board} V{pin.version >> 4}.{pin.version & 15} does not match its pinned checksum; not flashing"
         )
     check_image(fw)
-    if pin.version >= pinned.HEADER_BOARD_FROM and pin.device_byte is not None and fw[0x14] != pin.device_byte:
-        raise FirmwareError(f"the image header is not that of board {pin.board}; not flashing")
+    check_header_board(fw, pin.board, pin.version)
+
+
+def check_header_board(fw: bytes, board: str, version: int | None) -> None:
+    """Refuse an image whose header (byte 0x14, the board's device byte, set from 4.7 on) is that of another board. Applies
+    to every image that is flashed: pinned, the catalog's latest, beta and local files. Not checked (the flash goes on, the
+    reason is logged): a version below 4.7 or unknown (the byte means something else or the name carries no version), or a
+    board without an entry in the table (a board newer than this integration)."""
+    expected = pinned.DEVICE_BYTE.get(board)
+    if version is None or version < pinned.HEADER_BOARD_FROM:
+        _LOGGER.debug("image header board byte not checked for %s: no version of 4.7 or newer", board)
+    elif expected is None:
+        _LOGGER.info("image header board byte not checked: board %s is not in the device byte table", board)
+    elif fw[0x14] != expected:
+        raise FirmwareError(f"the image header is not that of board {board}; not flashing")
 
 
 def parse_history(markdown: str) -> dict[int, str]:
@@ -206,8 +240,9 @@ def notes_between(history: dict[int, str], installed: int | None, target: int) -
 
 
 def check_local_image(fw: bytes, filename: str, expected_board: str | None) -> None:
-    """Validate a user-supplied image against the board the device reported. ``expected_board`` None: the board check is
-    skipped on request (signature, size and header length are still checked)."""
+    """Validate a user-supplied image against the board the device reported: the file name, then the board byte in the
+    header. ``expected_board`` None: both board checks are skipped on request (signature, size and header length are still
+    checked)."""
     check_image(fw)
     if expected_board is None:
         return
@@ -217,6 +252,7 @@ def check_local_image(fw: bytes, filename: str, expected_board: str | None) -> N
             f"file name {filename!r} does not match this device's board {expected_board!r} "
             f"(expected {expected_board}_v<NN>.bin)"
         )
+    check_header_board(fw, expected_board, version_of_filename(filename))
 
 
 class FirmwareSource:
@@ -388,13 +424,16 @@ class FirmwareSource:
                 raise FirmwareError("firmware list not available yet")
             return self._catalog
 
-    async def async_download(self, path: str) -> bytes:
-        """Download and validate one image."""
+    async def async_download(self, path: str, board: str | None = None, version: int | None = None) -> bytes:
+        """Download and validate one image; with ``board`` the board byte in its header must match (``version``: the
+        release the image is, see ``check_header_board``)."""
         if ".." in path or not (_PATH_RE.fullmatch(path) or _URL_RE.fullmatch(path)):
             raise FirmwareError(f"refusing odd image path {path!r}")
         url = path if path.startswith("https://") else RAW_URL + path
         fw = await self._fetch(url)
         check_image(fw)
+        if board is not None:
+            check_header_board(fw, board, version)
         return fw
 
     async def async_download_pinned(self, pin: Pin) -> bytes:
