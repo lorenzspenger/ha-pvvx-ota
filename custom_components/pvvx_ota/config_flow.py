@@ -123,6 +123,21 @@ class PairOutcome:
     abort: str | None = None  # flow abort reason (not a pvvx sensor)
 
 
+def _forget_job(hass: HomeAssistant, address: str, source: str) -> HassJob[[datetime], None]:
+    """The delayed forget of a bond no entry owns. It holds the hass object only (not the removed flow), and stands back while
+    another flow of the same sensor is open: that flow may be pairing or verifying right now, which the proxy's pairer-busy
+    entity does not show (an older package has none)."""
+
+    @callback
+    def forget(_now: datetime) -> None:
+        if hass.config_entries.flow.async_progress_by_handler(DOMAIN, match_context={"unique_id": address.upper()}):
+            _LOGGER.debug("Another flow of %s is open: the bond through %s is not forgotten", address, source)
+            return
+        async_forget_bond_later(hass, address, source)
+
+    return HassJob(forget, cancel_on_shutdown=True)
+
+
 class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the flow."""
 
@@ -147,13 +162,6 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
             set()
         )  # (address, proxy source) paired in this flow, no entry has them yet
 
-    def _forget_job(self, address: str, source: str) -> HassJob[[datetime], None]:
-        @callback
-        def forget(_now: datetime) -> None:
-            async_forget_bond_later(self.hass, address, source)
-
-        return HassJob(forget, cancel_on_shutdown=True)
-
     @callback
     def async_remove(self) -> None:
         """The flow ended. A pairing that no entry took over (the dialog was closed after a pairing, or the verification failed)
@@ -161,7 +169,7 @@ class PvvxOtaConfigFlow(ConfigFlow, domain=DOMAIN):
         # Not at once: when this flow is aborted because another flow of the same sensor won, that flow's entry may not exist
         # yet, and the forget would take the bond the winner just made. Later the entry is there and ``_bonded_again`` spares it.
         for address, source in self._created_bonds:
-            async_call_later(self.hass, FORGET_BOND_DELAY, self._forget_job(address, source))
+            async_call_later(self.hass, FORGET_BOND_DELAY, _forget_job(self.hass, address, source))
         self._created_bonds.clear()
 
     async def async_step_bluetooth(self, discovery_info: BluetoothServiceInfoBleak) -> ConfigFlowResult:

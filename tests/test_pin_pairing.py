@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from homeassistant.config_entries import SOURCE_BLUETOOTH
+from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.data_entry_flow import FlowResultType
@@ -1626,6 +1626,29 @@ async def test_a_closed_reconfigure_flow_of_a_bonded_entry_forgets_nothing(
             r = await submit(hass, r["flow_id"], 111111)
             assert r["errors"] == {"base": "pin_wrong"}
         hass.config_entries.flow.async_abort(r["flow_id"])
+        after_delay(hass)
+        await hass.async_block_till_done()
+        await asyncio.sleep(0.2)
+    assert calls == []
+
+
+async def test_a_closed_flow_does_not_forget_while_another_flow_of_the_sensor_is_open(
+    hass: HomeAssistant, enable_bluetooth
+):
+    calls, _busy, scanner = forget_proxy(hass, None)
+    ctx, _ = connections(refused(), refused(), refused())
+    with (
+        ctx,
+        patch("custom_components.pvvx_ota.config_flow.pairing_proxies", return_value=[PROXY_OFFER]),
+        patch("custom_components.pvvx_ota.config_flow.async_pair", AsyncMock()),
+        patch.object(pairing.bluetooth, "async_current_scanners", return_value=[scanner]),
+        patch("custom_components.pvvx_ota.config_flow.async_discovered_service_info", return_value=[svc()]),
+    ):
+        first = await open_wrong_pin_dialog(hass)
+        other = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        other = await hass.config_entries.flow.async_configure(other["flow_id"], {CONF_ADDRESS: MAC})
+        assert other["step_id"] == "pin" and other["flow_id"] != first["flow_id"]  # a second dialog of the same sensor
+        hass.config_entries.flow.async_abort(first["flow_id"])
         after_delay(hass)
         await hass.async_block_till_done()
         await asyncio.sleep(0.2)
