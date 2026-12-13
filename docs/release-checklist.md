@@ -1,6 +1,6 @@
 # Release checklist
 
-1. **Bump the version in three places**, all the same release: `custom_components/pvvx_ota/manifest.json` (`0.27.0b5` for a beta, `0.27.0` for a stable release), the `**Version X.**` line in `README.md` (`0.27.0-beta.5`, `0.27.0`) and a new top section in `CHANGELOG.md` (with the line "manifest version `0.27.0b5`"). `tests/test_release_consistency.py` checks that the three agree.
+1. **Bump the version in three places**, all the same release: `custom_components/pvvx_ota/manifest.json` (`0.27.0b5` for a beta, `0.27.0` for a stable release), the `**Version X.**` line in `README.md` (`0.27.0-beta.5`, `0.27.0`) and a new top section `## 0.27.0-beta.5` or `## 0.27.0` in `CHANGELOG.md`. `tests/test_release_consistency.py` checks that the three agree.
 2. **Run the checks locally**: `ruff check && ruff format --check`, `mypy`, `pytest -q --cov=custom_components/pvvx_ota --cov-branch --cov-report=json --cov-fail-under=95` and `python scripts/check_module_coverage.py 95`.
 3. **Merge to `main` by pull request** and wait for the required checks (see the ruleset below) to pass.
 4. **Tag the merge commit**, in the repository's tag style (manifest version, then tag): `0.27.0b5` is `v0.27.0-beta.5`, `0.27.0` is `v0.27.0`. Push the tag.
