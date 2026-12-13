@@ -2,8 +2,8 @@ name: Release check
 
 # The gate before a release: a pushed version tag runs the same lint, tests and validation as the
 # normal workflows, and checks that the tag names the version in manifest.json. The checks are the existing workflows,
-# called as reusable workflows (which stay on their own triggers, minus tags). A failure here means: do not publish the
-# release (delete the tag or release, fix, tag again). docs/release-checklist.md has the whole routine.
+# called as reusable workflows (which keep running on push to main and pull requests). A tag push cannot be blocked, so the gate is a rule: do not
+# publish the GitHub release until this run is green (delete the tag, fix, tag again). docs/release-checklist.md has the whole routine.
 
 on:
   push:
