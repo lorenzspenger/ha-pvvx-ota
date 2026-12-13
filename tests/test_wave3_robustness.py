@@ -19,6 +19,7 @@ from .test_config import SAMPLE, UPDATE, fast_batch, setup_cfg_entry  # noqa: F4
 from .test_eep_boundary import OLD_KEY, REPLACED, sensor
 from .test_lifecycle import HW0, flash
 from .test_verify_in_progress import entity_of
+from .translated import raises_key
 
 
 async def test_raising_flash_cleanup_still_clears_the_flashing_flag(hass: HomeAssistant, enable_bluetooth, fast_batch):
@@ -170,7 +171,7 @@ async def test_a_waiter_whose_batch_was_cancelled_by_unload_gets_an_error_but_it
         waiter = asyncio.ensure_future(store._await_flush())
         await asyncio.sleep(0)
         store._flush.cancel()  # unload cancels the batch
-        with pytest.raises(HomeAssistantError, match="not written"):
+        with raises_key("setting_not_written_unloaded"):
             await waiter
         store._flush = asyncio.ensure_future(asyncio.sleep(60))
         waiter = asyncio.ensure_future(store._await_flush())

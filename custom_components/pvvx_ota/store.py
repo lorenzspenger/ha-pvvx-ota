@@ -1014,7 +1014,7 @@ class ConfigStore:
             raise
 
     def _unloaded_error(self) -> HomeAssistantError:
-        return HomeAssistantError(f"{self.name}: the integration was unloaded, the setting was not written")
+        return ha_error("setting_not_written_unloaded", name=self.name)
 
     def _flush_done(self, task: asyncio.Task[None]) -> None:
         """Retrieve the flush task's exception: when every caller waiting for it was cancelled (a service call that timed

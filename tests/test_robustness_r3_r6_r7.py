@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
-from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.pvvx_ota import clock as clk
 from custom_components.pvvx_ota import drift as driftmod
@@ -15,6 +14,7 @@ from custom_components.pvvx_ota.ota import OtaError
 
 from .test_config import SAMPLE, fast_batch, setup_cfg_entry  # noqa: F401
 from .test_store_behaviour import setup  # noqa: F401
+from .translated import raises_key
 
 SET0 = 1_790_000_000
 
@@ -65,7 +65,7 @@ async def test_late_batch_after_unload_is_dropped(setup, caplog):  # noqa: F811
     task = asyncio.create_task(store.async_request({"screen_off": 1}))
     await asyncio.sleep(0)
     assert await hass.config_entries.async_unload(entry.entry_id)
-    with pytest.raises(HomeAssistantError, match="not written"):  # the caller is told nothing was written
+    with raises_key("setting_not_written_unloaded"):  # the caller is told nothing was written
         await asyncio.wait_for(task, 5)
     assert len(client.cfg_writes) == writes
     assert "dropped" in caplog.text
@@ -76,7 +76,7 @@ async def test_late_batch_after_removal_creates_no_issue(setup):  # noqa: F811
     task = asyncio.create_task(store.async_request({"screen_off": 1}))
     await asyncio.sleep(0)
     await hass.config_entries.async_remove(entry.entry_id)
-    with pytest.raises(HomeAssistantError, match="not written"):
+    with raises_key("setting_not_written_unloaded"):
         await asyncio.wait_for(task, 5)
     store._issue("pin_set")  # also directly: a removed entry gets none
     from homeassistant.helpers import issue_registry as ir

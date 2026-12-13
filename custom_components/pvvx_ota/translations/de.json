@@ -212,6 +212,9 @@
     "flash_failed_unloaded": {
       "message": "Das Flashen von {name} wurde abgebrochen: Die Integration wurde vor der Ende-Markierung entladen. Der Sensor behält seine alte Firmware; versuche es erneut."
     },
+    "setting_not_written_unloaded": {
+      "message": "{name}: Die Integration wurde entladen, bevor die Einstellung geschrieben wurde. Am Sensor wurde nichts geändert; versuche es erneut."
+    },
     "calibration_not_written": {
       "message": "Der Sensor hat die gespeicherte Kalibrierung von {name} nicht übernommen. Prüfe, ob er in Reichweite ist, und versuche es erneut."
     },
