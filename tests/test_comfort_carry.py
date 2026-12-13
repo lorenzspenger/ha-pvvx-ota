@@ -7,6 +7,7 @@ from unittest.mock import patch
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from custom_components.pvvx_ota import calib as calibmod
 from custom_components.pvvx_ota import comfort as comfortmod
 from custom_components.pvvx_ota import config as cfg
 from custom_components.pvvx_ota.const import CONF_CARRY_COMFORT, CONF_VERIFY_PENDING, VERIFY_PENDING_MAX_AGE
@@ -286,3 +287,29 @@ def test_the_helpers():
         pass
     else:
         raise AssertionError
+
+
+async def test_a_stale_marker_raises_both_repairs_when_calibration_and_comfort_were_carried(
+    hass: HomeAssistant, enable_bluetooth, fast_batch
+):
+    from custom_components.pvvx_ota.const import CONF_CARRY_CALIB
+
+    client = comfort_sensor(version=0x55)
+    entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=0x58)
+    try:
+        stale = dt_util.utcnow().timestamp() - VERIFY_PENDING_MAX_AGE - 60
+        hass.config_entries.async_update_entry(
+            entry,
+            data={
+                **entry.data,
+                CONF_CARRY_COMFORT: MINE.hex(),
+                CONF_CARRY_CALIB: calibmod.dump(calibmod.parse(b"\x25" + client.coef)),
+                CONF_VERIFY_PENDING: {"expected": 0x59, "unverified": False, "at": stale},
+            },
+        )
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert issue(hass, entry, NOT_CARRIED) is not None and issue(hass, entry, "calibration_not_carried") is not None
+        assert CONF_CARRY_COMFORT not in entry.data and CONF_CARRY_CALIB not in entry.data
+    finally:
+        [c.stop() for c in ctx]
