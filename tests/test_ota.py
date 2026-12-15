@@ -613,3 +613,130 @@ async def test_silent_probe_on_a_bonded_link_is_still_a_silent_link_error():
 
     with pytest.raises(SilentLinkError):
         await _verify_link(FakeClient(no_reply=True), "ATC")
+
+
+# -- GATT 143 (Congested) flow control and status timeout recovery ---------------------------------
+
+
+def _congested_error() -> BleakError:
+    return BleakError("Bluetooth GATT Error address=AA:BB:CC:DD:EE:FF handle=41 error=143 description=Congested")
+
+
+async def test_status_congestion_drains_retries_and_throttles_window(monkeypatch, caplog):
+    caplog.set_level("DEBUG")
+    monkeypatch.setattr(ota, "CONGESTED_DRAIN", 0)
+    monkeypatch.setattr(ota, "CONGESTED_PACE_STEP", 0.001)
+
+    class CongestedStatus(FakeClient):
+        def __init__(self):
+            super().__init__()
+            self.raw_reads = 0
+
+        async def read_gatt_char(self, char):
+            if not self.marker_sent:
+                self.raw_reads += 1
+                if self.raw_reads in (1, 4):
+                    raise _congested_error()
+            return await super().read_gatt_char(char)
+
+    c = CongestedStatus()
+    fw = image(600)
+    result = await ota.flash(c, fw)
+    n = -(-len(fw) // 16)
+    assert c.marker_sent and result["blocks"] == n and result["status_every"] == 2
+    assert len(c.writes) == 2 + n + 1  # every block sent exactly once
+    congested_logs = [r for r in caplog.records if r.getMessage().startswith("OTA link congested")]
+    assert len(congested_logs) == 2
+    assert congested_logs[0].levelname == "INFO" and congested_logs[1].levelname == "DEBUG"
+
+
+async def test_status_congestion_exhausting_retries_is_link_lost(monkeypatch):
+    monkeypatch.setattr(ota, "CONGESTED_DRAIN", 0)
+
+    class AlwaysCongestedStatus(FakeClient):
+        def __init__(self):
+            super().__init__()
+            self.raw_reads = 0
+
+        async def read_gatt_char(self, char):
+            self.raw_reads += 1
+            raise _congested_error()
+
+    c = AlwaysCongestedStatus()
+    with pytest.raises(ota.OtaLinkLost, match="Congested"):
+        await ota.flash(c, image(400))
+    assert not c.marker_sent
+    assert c.raw_reads == ota.CONGESTED_STATUS_RETRIES + 1
+
+
+async def test_write_congestion_on_no_rsp_throttles_without_resending_while_rsp_write_fails(monkeypatch):
+    monkeypatch.setattr(ota, "CONGESTED_DRAIN", 0)
+    monkeypatch.setattr(ota, "CONGESTED_PACE_STEP", 0.001)
+
+    class CongestedDataWrite(FakeClient):
+        def __init__(self):
+            super().__init__()
+            self.tripped = False
+
+        async def write_gatt_char(self, char, data, response):
+            if char == ota.OTA_CHAR and not response and not self.tripped and len(self.writes) == 4:
+                self.tripped = True
+                # L2CAP accepted the PDU before reporting GATT_CONGESTED: simulate the real enqueue
+                await super().write_gatt_char(char, data, response)
+                raise _congested_error()
+            await super().write_gatt_char(char, data, response)
+
+    c = CongestedDataWrite()
+    fw = image(400)
+    result = await ota.flash(c, fw)
+    n = -(-len(fw) // 16)
+    assert c.marker_sent and c.tripped and result["status_every"] == 4
+    assert len(c.writes) == 2 + n + 1
+
+    class CongestedRspWrite(FakeClient):
+        async def write_gatt_char(self, char, data, response):
+            if char == ota.OTA_CHAR and response:
+                raise _congested_error()
+            await super().write_gatt_char(char, data, response)
+
+    with pytest.raises(ota.OtaLinkLost, match="Congested"):
+        await ota.flash(CongestedRspWrite(), fw)
+
+
+async def test_status_read_retries_once_on_transient_timeout_while_connected(monkeypatch):
+    monkeypatch.setattr(ota, "CONGESTED_DRAIN", 0)
+
+    class OneTimeout(FakeClient):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        async def read_gatt_char(self, char):
+            self.calls += 1
+            if self.calls == 1:
+                await asyncio.sleep(1)
+            return bytearray([0])
+
+    c = OneTimeout()
+    assert await ota._status(c, 0.01, "transient") is False
+    assert c.calls == 2
+
+    class TwoTimeouts(FakeClient):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        async def read_gatt_char(self, char):
+            self.calls += 1
+            await asyncio.sleep(1)
+
+    two = TwoTimeouts()
+    with pytest.raises(ota.OtaTimeout, match="status read timed out"):
+        await ota._status(two, 0.01, "two")
+    assert two.calls == 2
+
+    disconnected = TwoTimeouts()
+    disconnected.connected_flag = False
+    with pytest.raises(ota.OtaTimeout, match="status read timed out"):
+        await ota._status(disconnected, 0.01, "disconnected")
+    assert disconnected.calls == 1

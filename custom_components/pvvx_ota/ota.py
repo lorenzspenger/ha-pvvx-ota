@@ -25,6 +25,12 @@ BLOCK = 16
 # Blocks between status reads. Matches pvvx's TelinkMiFlasher (reads the status after every 8th block);
 # measured 2026-11-28: 8, 10 and 12 worked, 16 aborted with "status read timed out".
 OTA_STATUS_EVERY = 8
+# ESP-IDF Bluedroid returns GATT_CONGESTED (143) when L2CAP TX buffers fill on a shared proxy: drain and throttle
+# rather than failing the flash or re-sending already-enqueued NO_RSP writes.
+CONGESTED_DRAIN = 0.25
+CONGESTED_PACE_STEP = 0.015
+CONGESTED_PACE_MAX = 0.06
+CONGESTED_STATUS_RETRIES = 3
 SLOW_BLOCKS_PER_S = (
     15.0  # below this rate (normal: 60 and more) a flash is not worth the battery: stopped before the end marker
 )
@@ -319,28 +325,52 @@ async def flash(
         raise OtaTimeout("flash timed out") from err
 
 
-async def _write(client: GattClient, data: bytes, response: bool, timeout: float) -> None:
+def _is_congested(err: BaseException) -> bool:
+    """Return whether ``err`` is Bluedroid's GATT_CONGESTED (0x8F = 143) buffer-full error."""
+    return isinstance(err, BleakError) and ("error=143" in str(err) or "Congested" in str(err))
+
+
+async def _write(client: GattClient, data: bytes, response: bool, timeout: float) -> bool:
     try:
         async with asyncio.timeout(timeout):
             await client.write_gatt_char(OTA_CHAR, data, response=response)
     except TimeoutError as err:
         raise OtaTimeout("GATT write timed out") from err
     except (BleakError, OSError) as err:
+        if not response and _is_congested(err):
+            _LOGGER.debug("OTA write hit GATT 143 (Congested); pausing to drain TX buffer")
+            await asyncio.sleep(CONGESTED_DRAIN)
+            return True
         raise OtaLinkLost(f"the link failed during the transfer: {type(err).__name__}: {err}") from err
+    return False
 
 
-async def _status(client: GattClient, wt: float, where: str) -> None:
+async def _status(client: GattClient, wt: float, where: str) -> bool:
     """Read the OTA status; this is also a sync point: queued no-response writes are processed first."""
-    try:
-        async with asyncio.timeout(wt):
-            st = await client.read_gatt_char(OTA_CHAR)
-    except TimeoutError as err:
-        raise OtaTimeout("status read timed out") from err
-    except (BleakError, OSError) as err:
-        raise OtaLinkLost(f"the link failed during the transfer: {type(err).__name__}: {err}") from err
-    if st and st[0]:
-        msg = OTA_ERRORS[st[0]] if st[0] < len(OTA_ERRORS) else str(st[0])
-        raise OtaDeviceError(f"OTA error {where}: {msg}")
+    congested = 0
+    timed_out = False
+    while True:
+        try:
+            async with asyncio.timeout(wt):
+                st = await client.read_gatt_char(OTA_CHAR)
+        except TimeoutError as err:
+            if not timed_out and getattr(client, "is_connected", True):
+                timed_out = True
+                _LOGGER.debug("OTA status read timed out %s; retrying once", where)
+                await asyncio.sleep(min(CONGESTED_DRAIN, wt))
+                continue
+            raise OtaTimeout("status read timed out") from err
+        except (BleakError, OSError) as err:
+            if _is_congested(err) and congested < CONGESTED_STATUS_RETRIES:
+                congested += 1
+                _LOGGER.debug("OTA status read hit GATT 143 (Congested) %s (attempt %s); draining", where, congested)
+                await asyncio.sleep(CONGESTED_DRAIN * congested)
+                continue
+            raise OtaLinkLost(f"the link failed during the transfer: {type(err).__name__}: {err}") from err
+        if st and st[0]:
+            msg = OTA_ERRORS[st[0]] if st[0] < len(OTA_ERRORS) else str(st[0])
+            raise OtaDeviceError(f"OTA error {where}: {msg}")
+        return congested > 0
 
 
 async def _release_link(client: GattClient) -> None:
@@ -608,18 +638,43 @@ async def _flash(
     )
     t_start = loop.time()
     timing, probe = _Timing(t_start, total, since_connect), _SlowLinkProbe(t_start)
+    win = status_every
+    min_win = min(2, status_every)
+    pace = 0.0
+    in_win = 0
+    throttled = False
+
+    def throttle() -> None:
+        nonlocal win, pace, throttled
+        pace = min(pace + CONGESTED_PACE_STEP, CONGESTED_PACE_MAX)
+        win = max(min_win, win // 2)
+        _LOGGER.log(
+            logging.DEBUG if throttled else logging.INFO,
+            "OTA link congested (%s); throttling to status every %s blocks, %.0f ms pace",
+            since_connect(),
+            win,
+            pace * 1000,
+        )
+        throttled = True
+
     for i, packet in ota_packets(fw):
         if i == total:
             await _end_transfer(client, packet, wt, total, t_start, on_end_marker)
             break
-        await _write(client, packet, DATA_RESPONSE, wt)
-        if (i + 1) % status_every:
+        if in_win and pace > 0:
+            await asyncio.sleep(pace)
+        if await _write(client, packet, DATA_RESPONSE, wt):
+            throttle()
+        in_win += 1
+        if in_win < win:
             continue
+        in_win = 0
         t0 = loop.time()
-        await _status(client, wt, f"at block {i}")
+        if await _status(client, wt, f"at block {i}"):
+            throttle()
         timing.window(i + 1, loop.time() - t0, loop.time())
         await probe.check(client, i + 1, loop.time(), context, since_connect)
         timing.percent(i + 1, loop.time(), progress)
     if progress:
         progress(100)
-    return {"blocks": total, "bytes": len(fw), "seconds": round(loop.time() - t_start, 1), "status_every": status_every}
+    return {"blocks": total, "bytes": len(fw), "seconds": round(loop.time() - t_start, 1), "status_every": win}
