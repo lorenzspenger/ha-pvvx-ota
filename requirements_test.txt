@@ -1,5 +1,5 @@
 pytest-homeassistant-custom-component==0.13.375  # pins homeassistant 2026.10.4
-ruff==0.17.6
+ruff==0.17.7
 # Home Assistant's bluetooth + usb component requirements, at the versions the tests were last run with
 bleak-retry-connector==4.7.1
 bluetooth-adapters==2.4.0
