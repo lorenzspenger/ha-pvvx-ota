@@ -32,7 +32,7 @@ Names and ids below are exactly what the code uses.
 | `auto_clock_sync` | true / false | true |
 | `auto_restore_encryption` | true / false | true |
 | `device_poll_interval` | `1d`, `3d`, `7d`, `never` | `3d` |
-| `offer_unverified` | true / false (offer firmware newer than the newest verified release) | false |
+| `offer_unverified` | true / false (flash pvvx's current builds, also of releases newer than the newest verified one, instead of the checked builds) | false |
 | `beta` | true / false (the *Beta firmware* switch writes it) | false |
 
 ### Actions

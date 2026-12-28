@@ -14,9 +14,9 @@ from .translated import raises_key
 NEW = {"version": 0x60, "custom": ["bin/ATC_v60.bin", "bin/MHO_C401_v60.bin", "?", "bin/MHO_C401N_v60.bin"]}
 
 
-def test_a_verified_catalog_release_is_offered_as_before():
+def test_a_verified_catalog_release_is_offered_as_its_checked_build():
     t = choose_target(cat(), 0, False)
-    assert t.version == 0x59 and not t.pinned and t.held_back is None
+    assert t.version == 0x59 and t.pinned and t.held_back is None
 
 
 def test_an_unverified_catalog_release_is_held_back_for_the_newest_verified_one():
@@ -48,9 +48,9 @@ async def test_default_offers_and_flashes_the_pinned_verified_release(hass: Home
         pinned_downloads.append(pin.version)
         return image(500)
 
-    with patch.object(FirmwareSource, "async_download_pinned", download_pinned):
-        entry, downloads, ctx = await setup_beta_entry(hass, cat(**NEW))
-        try:
+    entry, downloads, ctx = await setup_beta_entry(hass, cat(**NEW))
+    try:
+        with patch.object(FirmwareSource, "async_download_pinned", download_pinned):
             st = hass.states.get("update.atc_000001")
             assert st.attributes["latest_version"] == "5.9" and st.state == "off"
             assert st.attributes["unverified_firmware_option"] is False
@@ -64,8 +64,8 @@ async def test_default_offers_and_flashes_the_pinned_verified_release(hass: Home
                 DOMAIN, "flash_latest", {"entity_id": "update.atc_000001", "version": "5.9"}, blocking=True
             )
             assert pinned_downloads == [0x59, 0x59] and downloads == []
-        finally:
-            [c.stop() for c in ctx]
+    finally:
+        [c.stop() for c in ctx]
 
 
 async def test_the_option_offers_and_flashes_the_unverified_release(hass: HomeAssistant, enable_bluetooth):
@@ -179,17 +179,17 @@ async def test_a_named_verified_catalog_release_uses_the_pinned_image_with_beta_
         pinned_downloads.append(pin.version)
         return image(500)
 
-    with patch.object(FirmwareSource, "async_download_pinned", download_pinned):
-        entry, downloads, ctx = await setup_beta_entry(
-            hass, cat(betaver=0x60, betafw=["bin/ATC_v60.bin"]), options={"beta": True}
-        )
-        try:
+    entry, downloads, ctx = await setup_beta_entry(
+        hass, cat(betaver=0x60, betafw=["bin/ATC_v60.bin"]), options={"beta": True}
+    )
+    try:
+        with patch.object(FirmwareSource, "async_download_pinned", download_pinned):
             await hass.services.async_call(
                 DOMAIN, "flash_latest", {"entity_id": "update.atc_000001", "version": "5.9"}, blocking=True
             )
             assert pinned_downloads == [0x59] and downloads == []
-        finally:
-            [c.stop() for c in ctx]
+    finally:
+        [c.stop() for c in ctx]
 
 
 async def test_a_sensor_on_a_newer_beta_is_not_downgraded_by_a_request_without_a_version(

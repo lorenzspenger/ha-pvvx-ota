@@ -30,6 +30,7 @@ from .test_ota import image
 from .translated import raises_key
 
 PINNED = "custom_components.pvvx_ota.firmware.FirmwareSource.async_download_pinned"
+_REAL_PINNED = FirmwareSource.async_download_pinned  # `setup_cfg_entry` fakes it
 
 
 async def install(hass, version=None, **extra):
@@ -277,6 +278,7 @@ async def test_a_download_that_does_not_match_the_pin_is_never_flashed(
     entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0)
     try:
         with (
+            patch.object(FirmwareSource, "async_download_pinned", _REAL_PINNED),
             patch.object(FirmwareSource, "_fetch", AsyncMock(return_value=image(900))),
             raises_key("flash_failed_download"),  # its own text; the technical detail is in the log
         ):
@@ -308,37 +310,22 @@ async def test_the_battery_check_applies_and_force_overrides_it(hass: HomeAssist
         [c.stop() for c in ctx]
 
 
-# -- the latest path stays as it was ----------------------------------------------------------------
+# -- without a version and naming the offered one: the checked build ----------------------------------
 
 
-async def test_install_without_a_version_is_the_latest_release_as_before(
-    hass: HomeAssistant, enable_bluetooth, fast_batch
-):
+@pytest.mark.parametrize("version", [None, "5.9"])
+async def test_the_offered_release_is_the_pinned_build(hass: HomeAssistant, enable_bluetooth, fast_batch, version):
     client = FakeClient(cfg=bytes([0x55, 0x57]) + HW0[2:])
     entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=0x57)
     try:
         with (
-            patch(PINNED, AsyncMock()) as pinned,
-            patch.object(FirmwareSource, "async_download", AsyncMock(return_value=image(500))) as latest,
+            patch(PINNED, AsyncMock(return_value=image(500))) as pinned,
+            patch.object(FirmwareSource, "async_download", AsyncMock()) as latest,
             capture_verify()[1],
         ):
-            await install(hass)
-        assert latest.call_args.args == ("bin/ATC_v59.bin", "ATC", 0x59) and not pinned.called and client.marker_sent
-    finally:
-        [c.stop() for c in ctx]
-
-
-async def test_asking_for_the_latest_version_is_the_latest_path_too(hass: HomeAssistant, enable_bluetooth, fast_batch):
-    client = FakeClient(cfg=bytes([0x55, 0x57]) + HW0[2:])
-    entry, calls, ctx = await setup_cfg_entry(hass, client, hw=0, version=0x57)
-    try:
-        with (
-            patch(PINNED, AsyncMock()) as pinned,
-            patch.object(FirmwareSource, "async_download", AsyncMock(return_value=image(500))) as latest,
-            capture_verify()[1],
-        ):
-            await install(hass, "5.9")
-        assert latest.call_args.args == ("bin/ATC_v59.bin", "ATC", 0x59) and not pinned.called
+            await install(hass, version)
+        assert pinned.call_args.args[0].commit == fv.RELEASE_COMMITS[0x59]
+        assert not latest.called and client.marker_sent
     finally:
         [c.stop() for c in ctx]
 

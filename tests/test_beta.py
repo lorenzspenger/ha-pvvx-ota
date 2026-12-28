@@ -138,9 +138,14 @@ async def setup_beta_entry(hass, catalog, options=None, hw=0):
         header_checks.append((board, version))  # what the real download compares the image header against
         return image(500)
 
+    async def download_pinned(self, pin):
+        downloads.append(f"checked {pin.path}")
+        header_checks.append((pin.board, pin.version))
+        return image(500)
+
     ctx = (
         patch.object(FirmwareSource, "async_catalog", get_catalog),
-        patch.object(FirmwareSource, "async_download", download),
+        patch.multiple(FirmwareSource, async_download=download, async_download_pinned=download_pinned),
         patch("custom_components.pvvx_ota.update.async_connected", fake),
         patch("custom_components.pvvx_ota.store.async_connected", fake),
         patch("custom_components.pvvx_ota.flash_session.async_call_later"),
@@ -188,7 +193,7 @@ async def test_switch_on_offers_beta_and_flashes_the_beta_image(hass: HomeAssist
         await hass.async_block_till_done()
         assert hass.states.get("update.atc_000001").attributes["latest_version"] == "5.9"
         await hass.services.async_call(DOMAIN, "flash_latest", {"entity_id": "update.atc_000001"}, blocking=True)
-        assert downloads[-1] == "bin/ATC_v59.bin"
+        assert downloads[-1] == "checked bin/ATC_v59.bin"
     finally:
         [c.stop() for c in ctx]
 
@@ -215,7 +220,7 @@ async def test_on_but_no_beta_for_this_hardware(hass: HomeAssistant, enable_blue
         assert "no beta firmware for this hardware" in st.attributes["beta_status"]
         assert "staying on stable" in st.attributes["release_summary"]
         await hass.services.async_call(DOMAIN, "flash_latest", {"entity_id": "update.atc_000001"}, blocking=True)
-        assert downloads == ["bin/ATC_v59.bin"]
+        assert downloads == ["checked bin/ATC_v59.bin"]
     finally:
         [c.stop() for c in ctx]
 

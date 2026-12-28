@@ -1,0 +1,24 @@
+name: Rebuild check
+
+# pvvx rebuilds firmware under the same version number. This compares the images pvvx publishes now with the pinned ones of
+# the newest verified release and fails with the list of boards that differ (or says that GitHub could not be reached).
+# Weekly and on demand only, never on push or pull_request. docs/release-checklist.md says what to do when it fails.
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: pvvx's builds against the pins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: python scripts/check_rebuilds.py

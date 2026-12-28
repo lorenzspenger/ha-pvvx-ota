@@ -7,6 +7,16 @@
 5. **Wait for the "Release check" workflow** (`.github/workflows/release-check.yml`). It runs lint, tests and validation on the tag and fails if the tag does not match the manifest version. A tag push cannot be blocked, so the gate is a rule: do not publish the GitHub release until this run is green (users only get a version once it is published). If it fails, delete the tag, fix, and tag again.
 6. **Publish the release** on GitHub from that tag (pre-release for a beta), with the changelog section as the notes: what changed for users only.
 
+## When pvvx rebuilds a version
+
+The "Rebuild check" workflow (weekly, or started by hand) fails when pvvx's images of the newest verified release differ from the pinned ones, and lists the boards. A run that says it is incomplete, or that GitHub could not be reached, did not compare every image: run it again. Users with *Offer unverified firmware* off keep getting the pinned build in the meantime.
+
+1. Find the commit that has pvvx's current images (`git log -1 -- 'bin/*_vNN.bin'` in a clone of `pvvx/ATC_MiThermometer`).
+2. Compare the source with the pinned commit: the settings layout (`cfg_t`), the storage code and its version defines, the OTA code, the commands the integration sends and the connection handling. If the layout differs, the integration needs a code change first.
+3. On a branch, set that commit in `RELEASES` of `scripts/generate_firmware_versions.py` and run `python scripts/generate_firmware_versions.py PATH_TO_CLONE`. Never edit `firmware_versions.py` by hand. Run the checks.
+4. Test on a real sensor: flash the new build, then check the version, the settings and the encryption key after the flash and a settings write. With clock setting on, make at least three more connections without rebooting the sensor, and keep one connection open for longer than 5 minutes. Then flash back to the previous build without changing the battery.
+5. Only then merge and release the new pin, with a changelog line that names the version and the date of the build. Sensors already on that version are not offered it; *Reflash firmware* flashes it.
+
 ## Proposed ruleset for `main` (the maintainer applies it; nothing here changes GitHub settings)
 
 Settings, Rules, Rulesets, new branch ruleset, target `main`, enforcement active:

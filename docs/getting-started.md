@@ -22,7 +22,7 @@ Follow the [Install section of the README](../README.md#install) (Marketplace or
 
 * The entities sit on the sensor's existing BTHome device; nothing on that device is renamed or moved.
 * Only three entities are enabled by default: the update entity and the buttons *Refresh configuration* and *Restore settings from before the last flash or reset*. All settings entities (intervals, TX power, display options, offsets, clock sync and more) are disabled; enable the ones you need on the device page.
-* The update entity shows the installed version (read over Bluetooth, by default every 3 days) and the latest release from pvvx. The sensor options (*Configure*) have a minimum battery voltage for a flash (default 2.5 V), automatic clock setting (on) and switching BTHome encryption back on after a flash (on). Beta firmware is offered only while the *Beta firmware* switch (a disabled entity) is on, and firmware the integration has not verified only with the sensor option *Offer unverified firmware*.
+* The update entity shows the installed version (read over Bluetooth, by default every 3 days) and the latest release from pvvx. The sensor options (*Configure*) have a minimum battery voltage for a flash (default 2.5 V), automatic clock setting (on) and switching BTHome encryption back on after a flash (on). Beta firmware is offered only while the *Beta firmware* switch (a disabled entity) is on, and pvvx's current builds, including firmware the integration has not verified, only with the sensor option *Offer unverified firmware* ([which build is flashed](usage.md#which-build-is-flashed)).
 
 The full list is in [usage.md](usage.md#entities) and [usage.md](usage.md#options).
 

@@ -27,6 +27,20 @@ _SKIP = {"?", "", "/"}
 _HISTORY_ROW = re.compile(r"^\|\s*(\d{1,2})\.(\d{1,2})\s*\|\s*(.*?)\s*\|?\s*$")
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 _LOGGER = logging.getLogger(__name__)
+_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
 STORAGE_KEY = "pvvx_ota.firmware_catalog"
 STORAGE_VERSION = 1
 HISTORY_URL = RAW_URL + "README.md"
@@ -94,36 +108,45 @@ class Target:
     is_beta: bool = False
     source: str | None = None
     note: str | None = None
-    pinned: bool = False  # an older verified release: its image comes from the pinned table, not from firmware.json
+    pinned: bool = (
+        False  # a verified release: its image is the checked build from the pinned table, not pvvx's current one
+    )
     held_back: int | None = None  # the newer, unverified release the catalog lists but that is not offered
 
 
 def _stable_target(catalog: Catalog, hw_id: int | None, unverified_ok: bool) -> Target | None:
-    """The catalog's stable release; unless the unverified option is on, the newest verified release that has a pinned
-    image for this sensor's board when the catalog's one is not verified; None when no verified release has an image
-    for the board."""
-    if unverified_ok or catalog.version in VERIFIED_VERSIONS:
+    """With the unverified option on: the catalog's stable release as pvvx publishes it now. Without it: the checked
+    (pinned) build of that release, or, when the release is not verified, of the newest verified one that has a pinned
+    image for this sensor's board. None: there is no checked build to offer."""
+    if unverified_ok:
         return Target(catalog.version)
     try:
         board: str | None = catalog.board_for(hw_id)
     except FirmwareError:
         board = None
     allowed = installable_versions(board, hw_id)
+    if catalog.version in VERIFIED_VERSIONS:
+        if board is None:
+            return Target(catalog.version)  # no image for this hardware at all: the flash says so and sends nothing
+        return Target(catalog.version, pinned=True) if catalog.version in allowed else None
     if not allowed:
         return None
     return Target(allowed[-1], pinned=True, held_back=catalog.version)
 
 
 def choose_target(catalog: Catalog, hw_id: int | None, beta_wanted: bool, unverified_ok: bool = False) -> Target | None:
-    """The newest verified release unless ``unverified_ok`` (the catalog's stable release, verified or not), or the beta
-    when the beta option is on AND a beta image exists for this hardware, passes the same board check as stable images
-    and is newer than the stable release (never a downgrade by itself). None: nothing is offered (no verified release
-    has an image for this board)."""
+    """The checked build of the newest verified release unless ``unverified_ok`` (the catalog's stable release as pvvx
+    publishes it now, verified or not), or the beta when the beta option is on AND a beta image exists for this hardware,
+    passes the same board check as stable images and is newer than the stable release (never a downgrade by itself). None:
+    nothing is offered (there is no checked build for this board)."""
     stable = _stable_target(catalog, hw_id, unverified_ok)
-    if stable is None:
-        return None
     if not beta_wanted:
         return stable
+    if stable is None:
+        if catalog.version not in VERIFIED_VERSIONS:
+            return None
+        beta = choose_target(catalog, hw_id, True, True)  # a beta does not depend on the stable release's checked build
+        return beta if beta is not None and beta.is_beta else None
     src, why = catalog.beta_source_for(hw_id)
     if src is None:
         return replace(stable, note=why)
@@ -175,6 +198,19 @@ def pin_for(version: int, board: str) -> Pin | None:
     name = f"{board}_v{version:02x}.bin"
     path = name if version <= pinned.FLAT_UNTIL else f"bin/{name}"
     return Pin(version, board, commit, path, entry[0], entry[1])
+
+
+def build_date(pin: Pin) -> str:
+    """When the pinned build was committed, e.g. "26 August 2026" (from the generated table, never from a download)."""
+    year, month, day = (int(x) for x in pinned.COMMIT_DATES[pin.commit].split("-"))
+    return f"{day} {_MONTHS[month - 1]} {year}"
+
+
+def is_checked_build(sha256: str, version: int | None, board: str | None) -> bool | None:
+    """Whether an image with this SHA-256 is the pinned build of the release for this board; None when there is none to
+    compare with (no version, no board, or no pinned image of the release for the board)."""
+    pin = None if version is None or board is None else pin_for(version, board)
+    return None if pin is None else pin.sha256 == sha256
 
 
 def verify_pinned(fw: bytes, pin: Pin) -> None:

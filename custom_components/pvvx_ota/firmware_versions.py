@@ -90,6 +90,31 @@ HW_FIRST_VERSION: dict[int, int] = {
     14: 0x53,
 }
 
+# commit an image is fetched from -> the day it was committed, shown to the user as the build's date
+COMMIT_DATES: dict[str, str] = {
+    "8863530cad7d54605c149185869c6add3f304ed0": "2023-03-16",
+    "62c246d961dc1bc0e3b23a6087b8ff46c53ac696": "2023-06-19",
+    "d6400233b98922bea368ff08c0261a91787294fa": "2023-10-20",
+    "56fb9249d317f83583d77ed0a0a2fef78ee3ad5a": "2023-11-11",
+    "f038309471f9d2d6423fef68319b87b9352d97a6": "2023-12-13",
+    "28a50efa93098f82e29ece3fb95c7712b18fe40e": "2024-06-16",
+    "24a07ed3835457cb4266c0494a59e2df00633bd2": "2024-11-06",
+    "2878f7cca6f10782b8abfd67fe256aba49d9e47b": "2024-12-01",
+    "27411bcf2dbd6fdc0852323085d47991ab2c7738": "2024-12-16",
+    "1a5ffdff8257edc66ee32023b925594eed4eb0ee": "2024-12-28",
+    "04852a031c01c7aef9391e0777d7b84375c4b2fa": "2025-02-10",
+    "008e509d8aeea5232012a727498f88059f60513b": "2025-04-16",
+    "da9122ad2b7b5c052e9a74ab49ad48b49e0d9170": "2025-06-11",
+    "f06c77fd00dd401f7f4567d6a7a4d611c0a93467": "2025-07-07",
+    "39acc6a9f9d9ce225ffc91a2a352709286da8889": "2025-10-22",
+    "e6dc8ca2eb97506c587dd64b9c7bf94964efb18b": "2025-12-01",
+    "e65881a7ffc4ad9064738ffe92091ceb055acf7e": "2026-01-31",
+    "8e8b90c4fc0b2a808d92508cd5f47d0eceff1bd7": "2026-03-21",
+    "4888cf71ec226185da1d1a84c667d6123c546244": "2026-03-22",
+    "9afe07428ca1396c8bee50e2fd9067651d755267": "2026-05-04",
+    "9b65a24a301913d5045f08ab438b012092421bab": "2026-08-26",
+}
+
 # version -> board -> (SHA-256, size, commit): the commit only where it is not the release commit
 IMAGES: dict[int, dict[str, tuple[str, int] | tuple[str, int, str]]] = {
     0x42: {

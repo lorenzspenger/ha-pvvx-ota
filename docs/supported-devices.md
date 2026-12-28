@@ -11,7 +11,7 @@ The integration works with **Telink-based thermometers that already run pvvx cus
 
 ## Boards
 
-The board is the one pvvx's [`firmware.json`](https://github.com/pvvx/ATC_MiThermometer/blob/master/firmware.json) lists for the sensor's hardware id, so every board it lists can be updated. Settings entities depend on the board:
+The board is the one pvvx's [`firmware.json`](https://github.com/pvvx/ATC_MiThermometer/blob/master/firmware.json) lists for the sensor's hardware id, so every board it lists an image for can be updated. A board without a checked build (`TH03ZBPS`, `MC7CH`, `ZB2TH01SHTC3` for 5.9) needs the sensor option *Offer unverified firmware* ([which build is flashed](usage.md#which-build-is-flashed)). Settings entities depend on the board:
 
 * **LYWSD03MMC family** (hardware ids 0, 3, 4, 5, 10, 14) and **MJWSD05MMC** (9, 12): the full display options.
 * **MHO-C401** (1, 8), **CGG1** (2, 7), **CGDK2** (6), **MHO-C122** (11), **MJWSD06MMC** (13): temperature unit and screen off.

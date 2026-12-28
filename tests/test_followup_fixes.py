@@ -72,7 +72,9 @@ FAILURES = {
         "flash_failed_link_lost",
     ),
     "image download fails": (
-        lambda: patch.object(FirmwareSource, "async_download", AsyncMock(side_effect=FirmwareError("bad image"))),
+        lambda: patch.object(
+            FirmwareSource, "async_download_pinned", AsyncMock(side_effect=FirmwareError("bad image"))
+        ),
         "flash_failed_download",
     ),
 }
@@ -568,7 +570,9 @@ async def test_a_failed_download_has_its_own_reason_in_the_error_and_the_issue(
     entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=HW0), hw=0)
     try:
         with (
-            patch.object(FirmwareSource, "async_download", AsyncMock(side_effect=FirmwareError("no route to host"))),
+            patch.object(
+                FirmwareSource, "async_download_pinned", AsyncMock(side_effect=FirmwareError("no route to host"))
+            ),
             raises_key("flash_failed_download") as info,
         ):
             await flash(hass)

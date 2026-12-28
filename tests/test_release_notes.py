@@ -188,7 +188,9 @@ async def test_up_to_date_sensor_gets_its_own_notes_not_the_fallback(hass: HomeA
     try:
         entity = hass.data[DATA_COMPONENT].get_entity("update.atc_000001")
         assert entity._is_current(entity._target())
-        assert await entity.async_release_notes() is None  # no history yet: nothing to say, but no "not found" text
+        notes = await entity.async_release_notes()  # no history yet: only the build a reflash would flash
+        assert notes.startswith("Reflash firmware flashes V5.9")
+        assert "not found" not in notes and "installed, current" not in notes
         assert entity.release_summary is None
         entity.hass.data["pvvx_ota"].source._history = parse_history(README)
         assert entity.release_summary.startswith("Fixed an error during the initial OTA download")

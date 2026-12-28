@@ -247,10 +247,10 @@ async def test_a_known_battery_leaves_no_note_in_the_flash_record(hass: HomeAssi
         [c.stop() for c in ctx]
 
 
-# -- R9: the offered release needs no pinned image -----------------------------------------------------
+# -- R9: a verified release named by number is always the pinned build -----------------------------------------------------
 
 
-async def test_asking_for_the_offered_release_needs_no_pinned_image(hass: HomeAssistant, enable_bluetooth, fast_batch):
+async def test_asking_for_the_offered_release_needs_its_pinned_image(hass: HomeAssistant, enable_bluetooth, fast_batch):
     entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=HW0), hw=0)
     try:
         entity = entity_of(hass)
@@ -258,7 +258,8 @@ async def test_asking_for_the_offered_release_needs_no_pinned_image(hass: HomeAs
         with patch.object(
             upd, "installable_versions", return_value=[]
         ):  # the table does not know the offered release yet
-            assert await entity._async_wanted(offered) is None
+            with raises_key("version_not_available"):
+                await entity._async_wanted(offered)
             with raises_key("version_not_available"):
                 await entity._async_wanted("5.7")
     finally:

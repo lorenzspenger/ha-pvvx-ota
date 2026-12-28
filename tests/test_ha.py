@@ -203,6 +203,9 @@ def test_manifest_matchers():
 
 
 # -- update entity ------------------------------------------------------
+DOWNLOADS: list[tuple[str, int | None]] = []  # which fake download a flash used, and for which version
+
+
 def patch_catalog(cat=None):
     cat = cat or parse_catalog(CATALOG)
 
@@ -210,11 +213,18 @@ def patch_catalog(cat=None):
         return cat
 
     async def _dl(self, path, board=None, version=None):
+        DOWNLOADS.append(("current", version))
+        return image(500)
+
+    DOWNLOADS.clear()
+
+    async def _pinned(self, pin):
+        DOWNLOADS.append(("checked", pin.version))
         return image(500)
 
     return (
         patch.object(FirmwareSource, "async_catalog", _get),
-        patch.object(FirmwareSource, "async_download", _dl),
+        patch.multiple(FirmwareSource, async_download=_dl, async_download_pinned=_pinned),
     )
 
 
@@ -298,6 +308,7 @@ async def test_install_flashes_and_disconnects(hass: HomeAssistant, enable_bluet
     with p1, p2, patch_connection(client), patch("custom_components.pvvx_ota.flash_session.POST_FLASH_DELAY", 3600):
         await hass.services.async_call("update", "install", {"entity_id": ENTITY}, blocking=True)
     assert client.writes[0] == bytes.fromhex("00ff") and client.writes[-1][:2] == b"\xff"[:0] + b"\x02\xff"
+    assert DOWNLOADS == [("checked", 0x59)]  # the option is off: not pvvx's current file
     assert client.disconnected
     assert hass.states.get(ENTITY).attributes["in_progress"] is True  # the version check is still pending
     assert hass.states.get(ENTITY).attributes["update_percentage"] is None
@@ -310,6 +321,7 @@ async def test_install_failure_disconnects(hass: HomeAssistant, enable_bluetooth
     p1, p2 = patch_catalog()
     with p1, p2, patch_connection(client), pytest.raises(HomeAssistantError, match="CRC"):
         await hass.services.async_call("update", "install", {"entity_id": ENTITY}, blocking=True)
+    assert DOWNLOADS == [("checked", 0x59)]
     assert client.disconnected
     assert hass.states.get(ENTITY).attributes["in_progress"] is False
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
@@ -67,9 +68,11 @@ from .firmware import (
     Catalog,
     Pin,
     Target,
+    build_date,
     check_local_image,
     choose_target,
     installable_versions,
+    is_checked_build,
     notes_between,
     pin_for,
     plain,
@@ -510,10 +513,23 @@ class PvvxUpdateEntity(UpdateEntity):
             return summary
         return note if summary is None else f"{note} {summary}"
 
+    def _no_build_note(self) -> str | None:
+        """Why nothing is offered although pvvx's list is known: there is no checked build for the sensor's board."""
+        if self._catalog is None:
+            return None
+        try:
+            board = self._catalog.board_for(self._hw_id)
+        except FirmwareError:
+            return None
+        return (
+            f"No checked build for {board}, so no update is offered. The option Offer unverified firmware gives "
+            "pvvx's current build."
+        )
+
     def _release_summary(self) -> str | None:
         target = self._target()
         if target is None:
-            return None
+            return self._no_build_note()
         if target.is_beta:
             return f"Beta firmware V{fmt_version(target.version)} (pre-release, not for everyday use)"
         held = None
@@ -533,17 +549,45 @@ class PvvxUpdateEntity(UpdateEntity):
         )
         return plain(row) if row else None
 
+    def _build_note(self, target: Target) -> str | None:
+        """Which build Install (or, on an up to date sensor, Reflash firmware) would flash."""
+        current = self._is_current(target)
+        if target.is_beta or (current and self._version != target.version):
+            return None
+        if not target.pinned and not self.unverified_wanted:
+            return None  # no image for this hardware: nothing would be flashed
+        action = "Reflash firmware" if current else "Install"
+        version = fmt_version(target.version)
+        pin = None
+        if self._catalog is not None:
+            try:
+                pin = pin_for(target.version, self._catalog.board_for(self._hw_id))
+            except FirmwareError:
+                pass
+        if target.pinned:
+            assert pin is not None  # a pinned target is only chosen with an image for the board
+            return (
+                f"{action} flashes V{version}, build of {build_date(pin)}, the one checked with this integration. "
+                "With the option Offer unverified firmware on, you get pvvx's current build."
+            )
+        note = f"{action} flashes pvvx's current build of V{version}."
+        if pin is None:
+            return note
+        return f"{note} It may differ from the build of {build_date(pin)} checked with this integration."
+
     async def async_release_notes(self) -> str | None:
         """What changed between the installed and the offered version (pvvx's README history), newest first. An up to date
         sensor gets the notes of the version it runs."""
         target = self._target()
         if target is None:
             return None
+        build = self._build_note(target)
         if self._is_current(target):
             row = None if self._version is None else self._history.get(self._version)
             if not row:
-                return None
-            return f"**V{fmt_version(self._version)}** (installed, current): {row}\n\nSource: {HISTORY_PAGE}"
+                return build
+            current = f"**V{fmt_version(self._version)}** (installed, current): {row}\n\nSource: {HISTORY_PAGE}"
+            return current if build is None else f"{build}\n\n{current}"
         notes = notes_between(self._history, self._version, target.version)
         if notes is None:
             notes = (
@@ -552,6 +596,8 @@ class PvvxUpdateEntity(UpdateEntity):
             )
         else:
             notes += f"\n\nSource: {HISTORY_PAGE}"
+        if build is not None:
+            notes = f"{build}\n\n{notes}"
         if (boundary := self._boundary_note(target)) is not None:
             notes = f"{boundary}\n\n{notes}"
         if (offsets := self._offsets_note(target)) is not None:
@@ -763,7 +809,7 @@ class PvvxUpdateEntity(UpdateEntity):
             raise validation_error("no_verified_firmware", name=self._name)
         if ver is None or ver <= offered.version:
             return offered
-        if ver == catalog.version:
+        if ver == catalog.version and ver not in VERIFIED_VERSIONS:
             return Target(ver)
         raise validation_error(
             "installed_newer_than_offered",
@@ -787,6 +833,30 @@ class PvvxUpdateEntity(UpdateEntity):
         self._check_latest(version)
         await self._async_flash(None, None, force=force, wanted=await self._async_wanted(version))
 
+    def _record_build(
+        self, record: dict[str, Any], fw: bytes, version: int | None, catalog: Catalog | None, hw_id: int | None
+    ) -> None:
+        """Note for the diagnostics and the log whether the image going over is the checked build for this board."""
+        board = None
+        if catalog is not None:
+            try:
+                board = catalog.board_for(hw_id)
+            except FirmwareError:
+                pass  # a forced local file for hardware pvvx's list has no image for
+        sha = hashlib.sha256(fw).hexdigest()
+        checked = is_checked_build(sha, version, board)
+        record["image_sha256"], record["checked_build"] = sha, checked
+        if checked is None:
+            _LOGGER.info("%s: no checked build to compare this image with (SHA-256 %s)", self._name, sha)
+        else:
+            _LOGGER.info(
+                "%s: the image is %s of V%s (SHA-256 %s)",
+                self._name,
+                "the checked build" if checked else "a different build than the checked one",
+                fmt_version(version),
+                sha,
+            )
+
     def _pin(self, wanted: int, hw_id: int | None, catalog: Catalog) -> Pin:
         """The pinned image of a release for this sensor, or a validation error naming the releases that are allowed."""
         try:
@@ -806,8 +876,8 @@ class PvvxUpdateEntity(UpdateEntity):
         return pin
 
     async def _async_wanted(self, version: str | None) -> int | None:
-        """The release a specific-version request names, checked for this sensor (None: the latest release, as without a
-        version). The release that is the offered one is the latest path too, so it does not need a pinned image."""
+        """The release a specific-version request names, checked for this sensor (None: no version was named). A verified
+        release is always the checked (pinned) build, also when it is the offered one."""
         if version is None:
             return None
         wanted = parse_version(version.strip().removeprefix("v").removeprefix("V"))
@@ -819,9 +889,6 @@ class PvvxUpdateEntity(UpdateEntity):
             catalog = await shared.source.async_catalog()
         except FirmwareError as err:
             raise validation_error("catalog_needed_for_version", error=err) from err
-        target = choose_target(catalog, self._hw_id, self.beta_wanted, self.unverified_wanted)
-        if target is not None and wanted == target.version and not target.is_beta and not target.pinned:
-            return None  # the offered release: the latest path, no pinned image needed
         if wanted == catalog.version and wanted not in VERIFIED_VERSIONS:
             return wanted  # an unverified catalog release asked for by name: its image comes from the catalog
         self._pin(wanted, self._hw_id, catalog)  # refuses before the queue and before any connection
@@ -1097,7 +1164,7 @@ class PvvxUpdateEntity(UpdateEntity):
                         assert catalog is not None
                         plan = self._latest_plan(catalog, ver, hw)
                         if plan.pinned and not plan.is_beta:
-                            wanted, plan = plan.version, None  # the newest verified release, not the catalog's
+                            wanted, plan = plan.version, None  # the checked build, not the catalog's image
                     elif local is None and wanted is not None:
                         assert catalog is not None
                         if wanted == catalog.version and wanted not in VERIFIED_VERSIONS:
@@ -1165,6 +1232,7 @@ class PvvxUpdateEntity(UpdateEntity):
                         f"V{fmt_version(target.version)}" if local is None else filename,
                         record["link"],
                     )
+                    self._record_build(record, fw, flash_version, catalog or self._catalog, hw)
                     session.expected, session.exact = expected, exact
                     session.write_marker()  # a restart during or after the transfer resumes the check
                     stats = await flash(
