@@ -160,9 +160,9 @@ def test_board_for_refuses_an_image_without_a_board_name():
 
 
 async def test_diagnostics_of_an_entry_that_never_read_the_sensor(hass: HomeAssistant, enable_bluetooth):
-    from custom_components.pvvx_ota.diagnostics import _decode, async_get_config_entry_diagnostics
+    from pytest_homeassistant.common import MockConfigEntry
 
-    from .ha_common import MockConfigEntry
+    from custom_components.pvvx_ota.diagnostics import _decode, async_get_config_entry_diagnostics
 
     assert _decode(None, None) is None
     entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, title="ATC", data={"address": MAC})

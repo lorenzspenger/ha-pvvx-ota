@@ -18,10 +18,8 @@ def clean_serialx_registry():
     not unique", and with it `bluetooth` and this integration. Removing only the stub's entries keeps serialx's own.
     """
     yield
-    try:
-        from serialx.common import _REGISTERED_URI_HANDLERS
-    except ImportError:  # serialx is only there with newer Home Assistant
-        return
+    from serialx.common import _REGISTERED_URI_HANDLERS
+
     for entries in _REGISTERED_URI_HANDLERS.values():
         entries[:] = [e for e in entries if e.handler.unique_scheme != "esphome-hass-usb://"]
 
@@ -31,12 +29,10 @@ def no_usb_watcher(monkeypatch):
     """Never start the inotify watcher task HA's `usb` component (a dependency of `bluetooth`) creates.
 
     It is only cancelled on the stop event, so on a busy runner it can still be pending when the lingering-task check
-    of the test helper runs. Nothing here needs USB hot-plug events.
+    of the test package runs. Nothing here needs USB hot-plug events.
     """
-    try:
-        from aiousbwatcher import AIOUSBWatcher
-    except ImportError:
-        return
+    from aiousbwatcher import AIOUSBWatcher
+
     monkeypatch.setattr(AIOUSBWatcher, "async_start", lambda self: lambda: None)
 
 

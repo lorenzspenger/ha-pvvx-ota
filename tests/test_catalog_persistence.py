@@ -11,13 +11,13 @@ from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.storage import Store
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.pvvx_ota import firmware
 from custom_components.pvvx_ota.const import CONF_HW_ID, CONF_VERSION, DOMAIN
 from custom_components.pvvx_ota.firmware import STORAGE_KEY, STORAGE_VERSION, FirmwareError, FirmwareSource
 
 from .fake_gatt import FakeClient
-from .ha_common import MockConfigEntry
 from .test_ha import ENTITY, MAC, patch_catalog, patch_connection, setup_entry
 from .test_ota import CATALOG, image
 from .test_release_notes import README

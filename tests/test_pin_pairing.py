@@ -16,6 +16,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.pvvx_ota import pairing
 from custom_components.pvvx_ota.const import (
@@ -33,7 +34,6 @@ from custom_components.pvvx_ota.diagnostics import async_get_config_entry_diagno
 from custom_components.pvvx_ota.ota import NotPvvxError, PairingRequiredError, ProbeLinkError
 
 from .fake_gatt import FakeClient
-from .ha_common import MockConfigEntry
 from .test_config import MAC, SAMPLE, fast_batch, patch_catalog, setup_cfg_entry  # noqa: F401
 from .test_ha import FLOW_CONN, fast_read_cfg, flow_conn, svc
 from .test_pin_bond import PROXY, Linked, connects, probe  # noqa: F401
@@ -1508,8 +1508,7 @@ def after_delay(hass):
     from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
-
-    from .ha_common import async_fire_time_changed
+    from pytest_homeassistant.common import async_fire_time_changed
 
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=30))
 

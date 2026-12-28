@@ -7,13 +7,13 @@ import pytest
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.pvvx_ota import ota
 from custom_components.pvvx_ota.const import CONF_HW_ID, CONF_VERSION, DOMAIN
 from custom_components.pvvx_ota.firmware import FirmwareSource, choose_target, parse_catalog
 
 from .fake_gatt import FakeClient
-from .ha_common import MockConfigEntry
 from .test_ha import MAC
 from .test_ota import image
 

@@ -522,7 +522,7 @@ async def test_a_signal_strength_update_does_not_clear_encryption_changed(
 
 @pytest.mark.parametrize("last", [True, False])
 async def test_pairing_package_issue_goes_with_the_last_entry(hass: HomeAssistant, enable_bluetooth, fast_batch, last):
-    from .ha_common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
 
     entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=SAMPLE))
     try:

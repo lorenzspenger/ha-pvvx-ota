@@ -8,17 +8,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # The Bluetooth libraries in requirements_test.txt stay near what the pinned Home Assistant ships (some are a patch or
-    # minor release newer than its manifests: habluetooth 7.1.3 against 7.1.2, dbus-fast 5.2.0 against 5.0.22). The test
-    # package pins several of them itself, so a single bump (habluetooth 10 next to bluetooth-auto-recovery 1.6.4) cannot
-    # even be resolved. They move by hand, together with pytest-homeassistant-custom-component, when the pinned Home
-    # Assistant moves.
+    # pytest-homeassistant is the Home Assistant we test as our minimum (2026.11): Dependabot must not raise it, a newer
+    # Home Assistant is what the weekly Upstream workflow tests. It pins the Bluetooth libraries itself, and a single
+    # bump of one (habluetooth 10 next to bluetooth-auto-recovery 1.6.4) cannot even be resolved, so the libraries
+    # stay put with it. bleak and dbus-fast are pinned as Home Assistant's bluetooth manifest asks. They all move by
+    # hand, together, when the tested minimum moves.
     ignore:
-      - dependency-name: "bleak-retry-connector"
-      - dependency-name: "bluetooth-adapters"
-      - dependency-name: "bluetooth-auto-recovery"
-      - dependency-name: "bluetooth-data-tools"
+      - dependency-name: "pytest-homeassistant"
+      - dependency-name: "bleak"
       - dependency-name: "dbus-fast"
-      - dependency-name: "habluetooth"
-      - dependency-name: "aiousbwatcher"
-      - dependency-name: "serialx"
