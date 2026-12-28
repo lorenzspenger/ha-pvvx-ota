@@ -8,3 +8,16 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # The Bluetooth libraries in requirements_test.txt are the versions the pinned Home Assistant (and its test package)
+    # ships. A real Home Assistant never runs another combination, and the test package pins several of them itself, so
+    # a single bump (habluetooth 10 next to bluetooth-auto-recovery 1.6.4) cannot even be resolved. They move by hand,
+    # together with pytest-homeassistant-custom-component, when the pinned Home Assistant moves.
+    ignore:
+      - dependency-name: "bleak-retry-connector"
+      - dependency-name: "bluetooth-adapters"
+      - dependency-name: "bluetooth-auto-recovery"
+      - dependency-name: "bluetooth-data-tools"
+      - dependency-name: "dbus-fast"
+      - dependency-name: "habluetooth"
+      - dependency-name: "aiousbwatcher"
+      - dependency-name: "serialx"

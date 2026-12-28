@@ -7,13 +7,13 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.pvvx_ota import ISSUE_KEYS, async_migrate_entry
 from custom_components.pvvx_ota.config_flow import PvvxOtaConfigFlow
 from custom_components.pvvx_ota.const import CONF_HW_ID, CONF_VERSION, DOMAIN
 
 from .fake_gatt import FakeClient
+from .ha_common import MockConfigEntry
 from .test_config import MAC, setup_cfg_entry
 
 PKG = Path(__file__).parent.parent / "custom_components" / "pvvx_ota"

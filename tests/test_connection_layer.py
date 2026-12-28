@@ -18,7 +18,6 @@ from bleak.exc import BleakError
 from habluetooth import wrappers
 from habluetooth.usage import HaBleakClientWithServiceCache
 from homeassistant.const import CONF_ADDRESS
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.pvvx_ota import bt_internals as bt
 from custom_components.pvvx_ota import device as dev
@@ -27,6 +26,7 @@ from custom_components.pvvx_ota.ota import PairingRequiredError
 from custom_components.pvvx_ota.shared import get_shared
 
 from .fake_gatt import FakeClient
+from .ha_common import MockConfigEntry
 from .test_config import MAC, SAMPLE
 from .translated import raises_key
 

@@ -116,7 +116,8 @@ async def reset(hass, client):
 
 async def start_flow(hass, issue_id):
     assert await async_setup_component(hass, "repairs", {})
-    mgr = hass.data["repairs"]["flow_manager"]
+    data = hass.data["repairs"]
+    mgr = data["flow_manager"] if isinstance(data, dict) else data.flow_manager  # a dataclass in newer Home Assistant
     return mgr, await mgr.async_init(DOMAIN, context={"issue_id": issue_id})
 
 
@@ -521,7 +522,7 @@ async def test_a_signal_strength_update_does_not_clear_encryption_changed(
 
 @pytest.mark.parametrize("last", [True, False])
 async def test_pairing_package_issue_goes_with_the_last_entry(hass: HomeAssistant, enable_bluetooth, fast_batch, last):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from .ha_common import MockConfigEntry
 
     entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=SAMPLE))
     try:

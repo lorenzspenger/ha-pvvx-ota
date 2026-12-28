@@ -16,7 +16,6 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.pvvx_ota import pairing
 from custom_components.pvvx_ota.const import (
@@ -25,6 +24,8 @@ from custom_components.pvvx_ota.const import (
     CONF_PIN,
     CONF_PIN_BONDED,
     CONF_VERSION,
+    CONFIG_ENTRY_MINOR_VERSION,
+    CONFIG_ENTRY_VERSION,
     DOMAIN,
     PAIRING_PACKAGE_VERSION,
 )
@@ -32,6 +33,7 @@ from custom_components.pvvx_ota.diagnostics import async_get_config_entry_diagno
 from custom_components.pvvx_ota.ota import NotPvvxError, PairingRequiredError, ProbeLinkError
 
 from .fake_gatt import FakeClient
+from .ha_common import MockConfigEntry
 from .test_config import MAC, SAMPLE, fast_batch, patch_catalog, setup_cfg_entry  # noqa: F401
 from .test_ha import FLOW_CONN, fast_read_cfg, flow_conn, svc
 from .test_pin_bond import PROXY, Linked, connects, probe  # noqa: F401
@@ -183,7 +185,14 @@ def bonded_entry(hass, pin=SECRET_PIN):
     data = {CONF_ADDRESS: MAC, CONF_VERSION: 0x59, CONF_HW_ID: 10, CONF_PIN_BONDED: True, CONF_BONDED_SCANNER: PROXY}
     if pin is not None:
         data[CONF_PIN] = pin
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, title="ATC Kitchen top (00:00:01)", data=data)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=MAC,
+        title="ATC Kitchen top (00:00:01)",
+        data=data,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+    )
     entry.add_to_hass(hass)
     return entry
 
@@ -381,7 +390,16 @@ def pin_entry(hass, pin=None, bonded=True):
         data |= {CONF_PIN_BONDED: True, CONF_BONDED_SCANNER: "OLD:PROXY"}
     if pin is not None:
         data[CONF_PIN] = pin
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, title="ATC Sensor 3", data=data)
+    # newer Home Assistant aborts a flow on an entry that is not at the handler's version (one that was never set up and so
+    # never migrated): a real entry is, so the test entry has to be too
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=MAC,
+        title="ATC Sensor 3",
+        data=data,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+    )
     entry.add_to_hass(hass)
     return entry
 
@@ -1054,6 +1072,8 @@ def bonded_entry(hass):
             CONF_BONDED_SCANNER: PROXY,
             CONF_PIN: SECRET_PIN,
         },
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
     )
     entry.add_to_hass(hass)
     return entry
@@ -1477,7 +1497,8 @@ def after_delay(hass):
     from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    from .ha_common import async_fire_time_changed
 
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=30))
 

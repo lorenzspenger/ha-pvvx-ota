@@ -16,7 +16,6 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.pvvx_ota import ota
 from custom_components.pvvx_ota.const import DOMAIN
@@ -24,6 +23,7 @@ from custom_components.pvvx_ota.errors import ha_error
 from custom_components.pvvx_ota.firmware import FirmwareSource, parse_catalog
 
 from .fake_gatt import FakeClient
+from .ha_common import MockConfigEntry
 from .test_ota import CATALOG, image
 from .translated import raises_key
 from .waits import settle

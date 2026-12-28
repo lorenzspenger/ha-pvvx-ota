@@ -12,7 +12,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.pvvx_ota import bt_internals as bt
 from custom_components.pvvx_ota import device as dev
@@ -28,6 +27,7 @@ from custom_components.pvvx_ota.ota import PairingRequiredError
 from custom_components.pvvx_ota.shared import get_shared
 
 from .fake_gatt import FakeClient
+from .ha_common import MockConfigEntry
 from .test_config import MAC, SAMPLE, patch_catalog
 from .test_ha import FLOW_CONN, flow_conn, svc
 from .translated import raises_key

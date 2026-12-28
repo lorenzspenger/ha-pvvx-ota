@@ -9,13 +9,13 @@ from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.pvvx_ota import config as cfg
 from custom_components.pvvx_ota import get_shared, ota
 from custom_components.pvvx_ota.const import CONF_HW_ID, CONF_VERSION, DOMAIN
 
 from .fake_gatt import FakeClient
+from .ha_common import MockConfigEntry
 from .test_ha import MAC, patch_catalog
 from .translated import raises_key
 from .waits import wait_until

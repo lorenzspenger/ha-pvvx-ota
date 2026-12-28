@@ -156,7 +156,7 @@ async def test_setup_makes_no_connection_and_reads_in_the_background(
     from custom_components.pvvx_ota import store as store_mod
 
     entry_data = {"address": MAC, "installed_version": 0x59, "hw_id": 10}
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from .ha_common import MockConfigEntry
 
     entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, title="ATC_000001", data=entry_data)
     p1, p2 = patch_catalog()
@@ -209,9 +209,10 @@ async def test_no_read_when_all_settings_entities_are_disabled(hass: HomeAssista
 
 async def test_failed_first_read_retries_with_backoff(hass: HomeAssistant, enable_bluetooth, fast_batch, request):
     from homeassistant.exceptions import HomeAssistantError
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     from custom_components.pvvx_ota import store as store_mod
+
+    from .ha_common import MockConfigEntry
 
     entry = MockConfigEntry(
         domain=DOMAIN, unique_id=MAC, title="ATC_000001", data={"address": MAC, "installed_version": 0x59, "hw_id": 10}
@@ -244,9 +245,10 @@ async def test_failed_first_read_retries_with_backoff(hass: HomeAssistant, enabl
 
 async def test_first_read_gives_up_after_the_last_retry(hass: HomeAssistant, enable_bluetooth, fast_batch, request):
     from homeassistant.exceptions import HomeAssistantError
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     from custom_components.pvvx_ota import store as store_mod
+
+    from .ha_common import MockConfigEntry
 
     entry = MockConfigEntry(
         domain=DOMAIN, unique_id=MAC, title="ATC_000001", data={"address": MAC, "installed_version": 0x59, "hw_id": 10}
@@ -276,9 +278,10 @@ async def test_first_read_gives_up_after_the_last_retry(hass: HomeAssistant, ena
 async def test_first_reads_are_staggered_while_ha_starts(hass: HomeAssistant, enable_bluetooth, fast_batch, request):
     """Not running yet: the n-th entry waits n * FIRST_READ_STAGGER after HA has started."""
     from homeassistant.core import CoreState
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     from custom_components.pvvx_ota import store as store_mod
+
+    from .ha_common import MockConfigEntry
 
     delays = []
 
@@ -318,7 +321,7 @@ async def test_first_reads_are_staggered_while_ha_starts(hass: HomeAssistant, en
 
 async def test_restore_works_from_the_snapshot_without_any_read(hass: HomeAssistant, enable_bluetooth, fast_batch):
     """No settings entity enabled, so no first read: "Restore settings from before the last flash or reset" still has what it needs."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from .ha_common import MockConfigEntry
 
     entry, calls, ctx = await setup_cfg_entry(hass, FakeClient(cfg=SAMPLE))
     try:

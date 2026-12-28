@@ -31,7 +31,7 @@ def no_usb_watcher(monkeypatch):
     """Never start the inotify watcher task HA's `usb` component (a dependency of `bluetooth`) creates.
 
     It is only cancelled on the stop event, so on a busy runner it can still be pending when the lingering-task check
-    of pytest-homeassistant-custom-component runs. Nothing here needs USB hot-plug events.
+    of the test helper runs. Nothing here needs USB hot-plug events.
     """
     try:
         from aiousbwatcher import AIOUSBWatcher
