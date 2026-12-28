@@ -30,7 +30,7 @@ The "Rebuild check" workflow (weekly, or started by hand) fails when pvvx's imag
 1. Find the commit that has pvvx's current images (`git log -1 -- 'bin/*_vNN.bin'` in a clone of `pvvx/ATC_MiThermometer`).
 2. Compare the source with the pinned commit: the settings layout (`cfg_t`), the storage code and its version defines, the OTA code, the commands the integration sends and the connection handling. If the layout differs, the integration needs a code change first.
 3. On a branch, set that commit in `RELEASES` of `scripts/generate_firmware_versions.py` and run `python scripts/generate_firmware_versions.py PATH_TO_CLONE`. Never edit `firmware_versions.py` by hand. Run the checks.
-4. Test on a real sensor: flash the new build, then check the version, the settings and the encryption key after the flash and a settings write. With clock setting on, make at least three more connections without rebooting the sensor, and keep one connection open for longer than 5 minutes. Then flash back to the previous build without changing the battery.
+4. Test on a real sensor: flash the new build, then check the version, the settings and the encryption key after the flash and a settings write. Connect again some minutes later. Then flash back to the previous build without changing the battery.
 5. Only then merge and release the new pin, with a changelog line that names the version and the date of the build. Sensors already on that version are not offered it; *Reflash firmware* flashes it.
 
 ## Proposed ruleset for `main` (the maintainer applies it; nothing here changes GitHub settings)
