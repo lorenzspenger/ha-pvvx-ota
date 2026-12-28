@@ -33,7 +33,7 @@ Home Assistant **2026.11 or newer** (HACS is built in as the *Marketplace*):
 
 Home Assistant **2026.10** with HACS installed: HACS → three-dot menu → *Custom repositories* → add `https://github.com/lorenzspenger/ha-pvvx-ota`, type *Integration*; open the repository in HACS, *Download*, restart Home Assistant.
 
-Manual: copy `custom_components/pvvx_ota` into `<config>/custom_components/` and restart.
+Manual: download `pvvx_ota.zip` from the [release](https://github.com/lorenzspenger/ha-pvvx-ota/releases), unpack it into a folder `<config>/custom_components/pvvx_ota/` (the files are at the top level of the ZIP) and restart. For a release without the ZIP, copy `custom_components/pvvx_ota` from its source code instead.
 
 ## Setup
 

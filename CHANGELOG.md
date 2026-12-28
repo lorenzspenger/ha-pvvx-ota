@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Releases come with `pvvx_ota.zip`**, which HACS and the Marketplace now install; it can also be used for a manual install. The `main` branch can no longer be installed through them.
+
 ## 0.28.0-beta.1
 
 - **A sensor at the edge of range is no longer reported as "not pvvx firmware":** when adding a sensor, no answer or a dropped link shows a retryable error (*Could not reach the sensor*) instead of aborting; actions on an existing sensor say the sensor did not answer.
