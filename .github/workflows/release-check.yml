@@ -77,9 +77,9 @@ jobs:
           plan=$(python3 scripts/build_release.py plan "$TAG" < releases.jsonl)
           case "$plan" in
             create)
-              beta=false
-              if [[ "$TAG" == *-beta.* ]]; then beta=true; fi
-              gh release create "$TAG" pvvx_ota.zip --draft --prerelease="$beta" --verify-tag --title "${TAG#v}" --notes-file notes.md
+              beta=false title="${TAG#v}"  # titles as before: 0.27.0, but v0.28.0-beta.1
+              if [[ "$TAG" == *-beta.* ]]; then beta=true title="$TAG"; fi
+              gh release create "$TAG" pvvx_ota.zip --draft --prerelease="$beta" --verify-tag --title "$title" --notes-file notes.md
               line="Draft release for $TAG created with pvvx_ota.zip: publish it on the Releases page."
               ;;
             upload)
