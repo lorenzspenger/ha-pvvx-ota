@@ -432,7 +432,11 @@ async def test_boundary_flash_carries_the_calibration_before_the_clock(
         assert entry.runtime_data.calib.temp_offset == 1.5 and entry.runtime_data.calib.humi_offset == -2.0
         assert entry.runtime_data.session is None or entry.runtime_data.session.carry_calib is None
         assert CUSTOM_COEF[:12].hex() not in caplog.text
-        assert "calibration" not in " ".join(r.getMessage() for r in caplog.records if r.levelname == "WARNING")
+        # only our own messages: on a busy machine asyncio's slow-task warning carries this test's name
+        ours = [
+            r for r in caplog.records if r.name.startswith("custom_components.pvvx_ota") and r.levelname == "WARNING"
+        ]
+        assert "calibration" not in " ".join(r.getMessage() for r in ours)
     finally:
         [c.stop() for c in ctx]
 
