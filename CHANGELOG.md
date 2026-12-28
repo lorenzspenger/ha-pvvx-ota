@@ -5,7 +5,7 @@
 - Home Assistant 2026.11 or newer is now required.
 - **You get the firmware build that was checked.** With *Offer unverified firmware* off, *Install*, *Reflash firmware*, `flash_latest` and *Update all* now flash the checked build; with it on, pvvx's current one. Naming a version gives the checked build.
 - **The update dialog names the build** and its date; the log and the diagnostics say whether the flashed image was the checked one.
-- **No checked build yet for `TH03ZBPS`, `MC7CH` and `ZB2TH01SHTC3`:** these boards get an update offer only with *Offer unverified firmware* on, and `release_summary` says why.
+- **The checked 5.9 is now pvvx's build of 19 December 2026**, also for `TH03ZBPS`, `MC7CH` and `ZB2TH01SHTC3`. `CGG1M` stays on the build of 26 August 2026.
 - **A sensor already on 5.9 is not offered a rebuild of 5.9**; *Reflash firmware* flashes it again.
 - **Releases come with `pvvx_ota.zip`**, which HACS and the Marketplace now install; it can also be used for a manual install. The `main` branch can no longer be installed through them.
 

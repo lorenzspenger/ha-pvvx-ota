@@ -81,7 +81,7 @@ def test_pin_for_names_the_release_commit_and_a_flat_path_before_5_1():
     old, new = pin_for(0x42, "ATC"), pin_for(0x59, "ATC")
     assert old is not None and new is not None
     assert old.path == "ATC_v42.bin" and new.path == "bin/ATC_v59.bin"
-    assert new.commit == fv.RELEASE_COMMITS[0x59] == "9b65a24a301913d5045f08ab438b012092421bab"
+    assert new.commit == fv.RELEASE_COMMITS[0x59] == "d1ec3a19fa5e8cabc7576c222b7c6a92593feab6"
     assert pin_for(0x59, "NOPE") is None and pin_for(0x41, "ATC") is None
     assert new.url.endswith(f"/{new.commit}/bin/ATC_v59.bin")
 
@@ -428,3 +428,9 @@ async def test_a_named_unverified_release_is_checked_against_the_board_and_a_mis
         assert issue is not None and issue.translation_key == "flash_failed_download"
     finally:
         [c.stop() for c in ctx[:1] + ctx[2:]]
+
+
+def test_cgg1m_stays_on_the_earlier_5_9_build():
+    """pvvx's newer CGG1M image is built with the CGG1 board type and would erase the sensor's settings."""
+    pin = pin_for(0x59, "CGG1M")
+    assert pin is not None and pin.commit == "9b65a24a301913d5045f08ab438b012092421bab"

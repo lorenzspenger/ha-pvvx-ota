@@ -6,6 +6,9 @@ pvvx rebuilds images under the same version number and file name, so only the SH
 image of the newest verified release, the image pvvx publishes now is downloaded and compared (nothing is written or kept).
 Boards in pvvx's list that have no pinned image of that release are named as well; they do not fail the check.
 
+A board that is held on an earlier commit than its release's (see the generator) is expected to differ and does not fail
+the check, until pvvx's image carries the board's own device byte again: then it may be worth pinning.
+
 Exit status: 0 nothing differs; 1 at least one image differs or is no longer published; 2 GitHub could not be reached, so
 (part of) the comparison did not happen and nothing differed in the rest. docs/release-checklist.md says what to do then.
 """
@@ -74,6 +77,7 @@ def check(table: ModuleType, get: Callable[[str], bytes]) -> tuple[int, list[str
     base = f"https://raw.githubusercontent.com/{table.REPO}/master/"
     differs: list[str] = []
     unreachable: list[str] = []
+    held: list[str] = []
     notes: list[str] = []
     boards = table.IMAGES[version]
     for board, entry in boards.items():
@@ -84,8 +88,14 @@ def check(table: ModuleType, get: Callable[[str], bytes]) -> tuple[int, list[str
         except Unreachable as err:
             unreachable.append(f"{board}: {err}")
         else:
-            if hashlib.sha256(fw).hexdigest() != entry[0]:
-                differs.append(f"{board}: another build ({len(fw)} bytes, pinned {entry[1]} bytes)")
+            if hashlib.sha256(fw).hexdigest() == entry[0]:
+                continue
+            what = f"{board}: another build ({len(fw)} bytes, pinned {entry[1]} bytes)"
+            if len(entry) > 2 and fw[0x14:0x15] != bytes([table.DEVICE_BYTE[board]]):
+                held.append(board)
+                notes.append(f"{what}, held on an earlier one: pvvx's image still has another board's device byte.")
+            else:
+                differs.append(what)
     compared = len(unreachable) < len(boards)  # boards only; pvvx's list comes on top
     try:
         catalog = json.loads(get(base + "firmware.json"))
@@ -103,10 +113,12 @@ def check(table: ModuleType, get: Callable[[str], bytes]) -> tuple[int, list[str
 
     if differs:
         head = f"V{name}: {len(differs)} of {len(boards)} boards differ from the pinned build."
+    elif not unreachable and held:
+        head = f"V{name}: nothing new. Held on an earlier build and published differently: {', '.join(held)}."
     elif not unreachable:
         head = f"V{name}: all {len(boards)} pinned images are the ones pvvx publishes now."
     elif compared:
-        head = f"V{name}: incomplete, {len(unreachable)} file(s) could not be fetched; nothing differs in the rest."
+        head = f"V{name}: incomplete, {len(unreachable)} file(s) could not be fetched; nothing new in the rest."
     else:
         head = f"V{name}: GitHub could not be reached, no image was compared."
     lines = [head, *(f"- {x}" for x in differs)]

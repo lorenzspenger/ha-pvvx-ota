@@ -39,9 +39,13 @@ RELEASES: dict[int, str] = {
     0x56: "e65881a",
     0x57: "v5.7",
     0x58: "9afe074",
-    0x59: "9b65a24",
+    0x59: "d1ec3a1",
 }
 NO_FALLBACK = frozenset({0x56, 0x58, 0x59})  # later commits rebuild the same names: only the release commit counts
+# Boards kept on an earlier build than their release's commit, (version, board) -> ref.
+# CGG1M 5.9: from d1ec3a1 on, pvvx's src/inc/config.h still tests DEVICE_CGG1_ver after the rename to BOARD_CGG1_ver, so the
+# CGG1M image is built with the CGG1 board type (header byte 0x02 instead of 0x07) and would erase the sensor's settings.
+HELD_BACK: dict[tuple[int, str], str] = {(0x59, "CGG1M"): "9b65a24"}
 FLAT_UNTIL = 0x50  # up to 5.0 the images sit in the repository root, from 5.1 on in bin/
 HEADER_BOARD_FROM = 0x47  # the board byte (0x14) is set from 4.6 on, but the 4.6 CGG1M image still carries the CGG1 one
 HEAD = "HEAD"
@@ -135,7 +139,8 @@ def main() -> None:
         nxt = commits[versions[i + 1]] if i + 1 < len(versions) else HEAD
         for board in boards:
             path = image_path(board, version)
-            commit = commits[version]
+            held = HELD_BACK.get((version, board))
+            commit = commits[version] if held is None else sha_of(repo, held)
             fw = blob(repo, commit, path)
             if fw is None and version not in NO_FALLBACK:
                 later = last_commit_before(repo, nxt, path)

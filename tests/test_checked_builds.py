@@ -206,14 +206,16 @@ async def test_another_boards_image_forced_on_is_not_logged_as_the_checked_build
 
 @pytest.mark.parametrize("board", ["TH03ZBPS", "MC7CH", "ZB2TH01SHTC3"])
 async def test_a_board_without_a_checked_build_says_why(hass: HomeAssistant, enable_bluetooth, board):
-    entry, used, ctx = await setup(hass, cat(custom=[f"bin/{board}_v59.bin"]))
-    try:
-        summary = hass.states.get(ENTITY).attributes["release_summary"]
-        assert f"No checked build for {board}, so no update is offered." in summary
-        assert summary.endswith("pvvx's current build.")  # not cut off at Home Assistant's 255 characters
-        assert "Offer unverified firmware" in summary
-    finally:
-        stop(ctx)
+    unpinned = {name: pin for name, pin in fv.IMAGES[0x59].items() if name != board}
+    with patch.dict(fv.IMAGES, {0x59: unpinned}):
+        entry, used, ctx = await setup(hass, cat(custom=[f"bin/{board}_v59.bin"]))
+        try:
+            summary = hass.states.get(ENTITY).attributes["release_summary"]
+            assert f"No checked build for {board}, so no update is offered." in summary
+            assert summary.endswith("pvvx's current build.")  # not cut off at Home Assistant's 255 characters
+            assert "Offer unverified firmware" in summary
+        finally:
+            stop(ctx)
 
 
 async def test_release_notes_of_unknown_hardware_name_no_build(hass: HomeAssistant, enable_bluetooth):

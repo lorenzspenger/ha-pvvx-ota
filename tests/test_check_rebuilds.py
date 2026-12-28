@@ -161,3 +161,33 @@ def test_fetch_returns_the_bytes():
 def test_the_headline_says_how_much_was_not_compared(unreachable, headline):
     status, lines = script.check(TABLE, github(**{name: UNREACHABLE for name in unreachable}))
     assert status == script.UNREACHABLE and headline in lines[0]
+
+
+@pytest.mark.parametrize(("device_byte", "expected"), [(0x02, script.SAME), (0x07, script.DIFFERS)])
+def test_a_held_back_board_fails_only_once_pvvx_builds_it_for_the_right_board(device_byte, expected):
+    table = SimpleNamespace(
+        REPO=TABLE.REPO,
+        DEVICE_BYTE={"ATC": 0x07},
+        IMAGES={0x59: {"ATC": (*entry(b"old"), "0" * 40)}},
+    )
+    current = bytes(0x14) + bytes([device_byte]) + b"new"
+    status, lines = script.check(table, github(atc=current))
+    report = "\n".join(lines)
+    assert status == expected and "ATC: another build" in report and "all 1 pinned" not in report
+    assert ("held on an earlier one" in report) is (expected == script.SAME)
+
+
+def test_a_held_back_board_with_the_pinned_build_says_nothing():
+    table = SimpleNamespace(REPO=TABLE.REPO, DEVICE_BYTE={}, IMAGES={0x59: {"ATC": (*entry(b"atc"), "0" * 40)}})
+    status, lines = script.check(table, github())
+    assert status == script.SAME and "held" not in "\n".join(lines).lower()
+
+
+def test_an_incomplete_run_does_not_claim_that_nothing_differs_when_a_held_back_board_does():
+    table = SimpleNamespace(
+        REPO=TABLE.REPO,
+        DEVICE_BYTE={"ATC": 0x07},
+        IMAGES={0x59: {"ATC": (*entry(b"old"), "0" * 40), "CGG1": entry(b"cgg1")}},
+    )
+    status, lines = script.check(table, github(atc=bytes(0x15) + b"new", cgg1=UNREACHABLE))
+    assert status == script.UNREACHABLE and "nothing new in the rest" in lines[0]

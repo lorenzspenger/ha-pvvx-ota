@@ -25,7 +25,7 @@ The numbers are downloads, not installations: every update, reinstall and switch
 
 ## When pvvx rebuilds a version
 
-The "Rebuild check" workflow (weekly, or started by hand) fails when pvvx's images of the newest verified release differ from the pinned ones, and lists the boards. A run that says it is incomplete, or that GitHub could not be reached, did not compare every image: run it again. Users with *Offer unverified firmware* off keep getting the pinned build in the meantime.
+The "Rebuild check" workflow (weekly, or started by hand) fails when pvvx's images of the newest verified release differ from the pinned ones, and lists the boards. A board held on an earlier build (`HELD_BACK` in the generator) is only named, until pvvx builds its image for the right board again. A run that says it is incomplete, or that GitHub could not be reached, did not compare every image: run it again. Users with *Offer unverified firmware* off keep getting the pinned build in the meantime.
 
 1. Find the commit that has pvvx's current images (`git log -1 -- 'bin/*_vNN.bin'` in a clone of `pvvx/ATC_MiThermometer`).
 2. Compare the source with the pinned commit: the settings layout (`cfg_t`), the storage code and its version defines, the OTA code, the commands the integration sends and the connection handling. If the layout differs, the integration needs a code change first.
