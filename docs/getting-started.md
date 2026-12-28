@@ -11,7 +11,7 @@ A short path from nothing to your first firmware update. Back to the [README](..
 
 ## Install
 
-Follow the [Install section of the README](../README.md#install) (Marketplace, HACS or manual).
+Follow the [Install section of the README](../README.md#install) (Marketplace or manual).
 
 ## Add the sensor
 
