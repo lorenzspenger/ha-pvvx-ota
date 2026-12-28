@@ -2,8 +2,9 @@ name: Release check
 
 # The gate before a release: a pushed version tag runs the same lint, tests and validation as the
 # normal workflows, and checks that the tag names the version in manifest.json. The checks are the existing workflows,
-# called as reusable workflows (which keep running on push to main and pull requests). A tag push cannot be blocked, so the gate is a rule: do not
-# publish the GitHub release until this run is green (delete the tag, fix, tag again). docs/release-checklist.md has the whole routine.
+# called as reusable workflows (which keep running on push to main and pull requests). Only when all of them are green does the last job
+# create a draft release with pvvx_ota.zip, which HACS installs (hacs.json `zip_release`): a release without it can not be installed. The
+# maintainer publishes the draft by hand. docs/release-checklist.md has the whole routine.
 
 on:
   push:
@@ -48,3 +49,48 @@ jobs:
   validate:
     name: Validate
     uses: ./.github/workflows/validate.yml
+
+  draft-release:
+    name: Draft release with ZIP
+    needs: [tag, lint, tests, validate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # only this job: it creates the draft and uploads the ZIP
+    concurrency:
+      group: draft-release-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the ZIP and the notes from the tagged commit
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 scripts/build_release.py zip --output pvvx_ota.zip
+          python3 scripts/build_release.py notes "$TAG" > notes.md
+      - name: Create the draft, or complete the one that exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # the list, not the lookup by tag: that one does not return drafts, and a rerun would create a second one
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | {tag_name, draft, assets: [.assets[].name]}' > releases.jsonl
+          plan=$(python3 scripts/build_release.py plan "$TAG" < releases.jsonl)
+          case "$plan" in
+            create)
+              beta=false title="${TAG#v}"  # titles as before: 0.27.0, but v0.28.0-beta.1
+              if [[ "$TAG" == *-beta.* ]]; then beta=true title="$TAG"; fi
+              gh release create "$TAG" pvvx_ota.zip --draft --prerelease="$beta" --verify-tag --title "$title" --notes-file notes.md
+              line="Draft release for $TAG created with pvvx_ota.zip: publish it on the Releases page."
+              ;;
+            upload)
+              gh release upload "$TAG" pvvx_ota.zip --clobber  # title and notes stay as they are in the draft
+              line="The draft for $TAG existed, its pvvx_ota.zip was uploaded again: publish it on the Releases page."
+              ;;
+            keep)
+              line="The release $TAG is already published with pvvx_ota.zip: nothing changed."
+              ;;
+            *)
+              echo "::error::unknown plan '$plan'"; exit 1
+              ;;
+          esac
+          echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"

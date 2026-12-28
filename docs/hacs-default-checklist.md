@@ -1,6 +1,6 @@
 # HACS default list checklist
 
-Requirements for inclusion in the [HACS default list](https://hacs.xyz/docs/publish/include/) (a pull request to `hacs/default`, file `integration`), checked against this repository. Status as of the 0.27.0 release plus the 0.28 changes. Back to the [README](../README.md).
+Requirements for inclusion in the [HACS default list](https://hacs.xyz/docs/publish/include/) (a pull request to `hacs/default`, file `integration`), checked against this repository. Status as of the 0.27.0 release plus the 0.28 changes and the ZIP release setup. Back to the [README](../README.md).
 
 | Requirement | Met | Notes |
 |---|---|---|
@@ -12,7 +12,8 @@ Requirements for inclusion in the [HACS default list](https://hacs.xyz/docs/publ
 | Brand: `brand/icon.png` in the integration folder | yes | `icon.png` and `icon@2x.png`. |
 | Domain does not clash with a core integration | yes | `pvvx_ota` |
 | `manifest.json` valid, with domain, name, version, documentation, issue_tracker, codeowners | yes | All present. |
-| `hacs.json` has at least `name` | yes | Also `homeassistant` and `render_readme`. |
+| `hacs.json` has at least `name` | yes | Also `homeassistant`, `render_readme`, `zip_release`, `filename` and `hide_default_branch`. |
+| Every release from the ZIP setup on has the asset `hacs.json` names | by process | The release workflow creates a draft with `pvvx_ota.zip` ([release checklist](release-checklist.md)). The HACS action does not check release assets. |
 | Repository not archived | yes | |
 | At least one release | yes | |
 | License recognised by GitHub and OSI approved | yes | MIT. |
@@ -39,3 +40,4 @@ Topics: the current set is fine. Optional additions: `bluetooth-low-energy`, `th
 
 * The repository description contradicts the README (supported: sensors without a PIN; PIN sensors only experimental).
 * No run of the HACS action without the ignore has been seen yet; it needs a push to GitHub.
+* No release with `pvvx_ota.zip` exists yet; the first one shows that the draft job and the install from the ZIP work.

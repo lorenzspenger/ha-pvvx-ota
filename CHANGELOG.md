@@ -7,6 +7,7 @@
 - **The update dialog names the build** and its date; the log and the diagnostics say whether the flashed image was the checked one.
 - **No checked build yet for `TH03ZBPS`, `MC7CH` and `ZB2TH01SHTC3`:** these boards get an update offer only with *Offer unverified firmware* on, and `release_summary` says why.
 - **A sensor already on 5.9 is not offered a rebuild of 5.9**; *Reflash firmware* flashes it again.
+- **Releases come with `pvvx_ota.zip`**, which HACS and the Marketplace now install; it can also be used for a manual install. The `main` branch can no longer be installed through them.
 
 ## 0.28.0-beta.1
 

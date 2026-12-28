@@ -31,7 +31,7 @@ HACS is built in to Home Assistant as the *Marketplace*:
 1. *Settings → Marketplace* → *Add from link* (top right), enter `lorenzspenger/ha-pvvx-ota` (or the full GitHub URL), choose type *Integration* if asked, *Add*. The first time, the Marketplace asks you to connect GitHub.
 2. Open the repository in the list, *Install*, confirm the version. Then add the integration (see Setup); restart Home Assistant if a repair says so.
 
-Manual: copy `custom_components/pvvx_ota` into `<config>/custom_components/` and restart.
+Manual: download `pvvx_ota.zip` from the [release](https://github.com/lorenzspenger/ha-pvvx-ota/releases), unpack it into a folder `<config>/custom_components/pvvx_ota/` (the files are at the top level of the ZIP) and restart. For a release without the ZIP, copy `custom_components/pvvx_ota` from its source code instead.
 
 ## Setup
 
