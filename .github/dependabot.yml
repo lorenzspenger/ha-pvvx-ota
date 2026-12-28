@@ -8,3 +8,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # pytest-homeassistant is the Home Assistant we test as our minimum (2026.11): Dependabot must not raise it, a newer
+    # Home Assistant is what the weekly Upstream workflow tests. It pins the Bluetooth libraries itself, and a single
+    # bump of one (habluetooth 10 next to bluetooth-auto-recovery 1.6.4) cannot even be resolved, so the libraries
+    # stay put with it. bleak and dbus-fast are pinned as Home Assistant's bluetooth manifest asks. They all move by
+    # hand, together, when the tested minimum moves.
+    ignore:
+      - dependency-name: "pytest-homeassistant"
+      - dependency-name: "bleak"
+      - dependency-name: "dbus-fast"

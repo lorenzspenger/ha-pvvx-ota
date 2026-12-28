@@ -7,7 +7,7 @@ import pytest
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.pvvx_ota import ota
 from custom_components.pvvx_ota.const import CONF_HW_ID, CONF_VERSION, DOMAIN

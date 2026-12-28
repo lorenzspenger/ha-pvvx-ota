@@ -19,19 +19,17 @@ Home Assistant custom integration that updates and configures [pvvx ATC_MiThermo
 
 ## Requirements
 
-* Home Assistant **2026.10.0** or newer.
+* Home Assistant **2026.11.0** or newer.
 * ESPHome Bluetooth proxies with **active connections** (ESPHome 2026.10+ recommended for fast flashes), or a local adapter that can connect. Keep the sensor close to its proxy (better than about -75 dBm).
 * pvvx custom firmware **already on the sensor** (the first flash from stock firmware needs the web flasher).
 * Firmware 4.2 to 5.9 get the full settings; other versions only the update entity. Boards: see [usage](docs/usage.md).
 
 ## Install
 
-Home Assistant **2026.11 or newer** (HACS is built in as the *Marketplace*):
+HACS is built in to Home Assistant as the *Marketplace*:
 
 1. *Settings → Marketplace* → *Add from link* (top right), enter `lorenzspenger/ha-pvvx-ota` (or the full GitHub URL), choose type *Integration* if asked, *Add*. The first time, the Marketplace asks you to connect GitHub.
 2. Open the repository in the list, *Install*, confirm the version. Then add the integration (see Setup); restart Home Assistant if a repair says so.
-
-Home Assistant **2026.10** with HACS installed: HACS → three-dot menu → *Custom repositories* → add `https://github.com/lorenzspenger/ha-pvvx-ota`, type *Integration*; open the repository in HACS, *Download*, restart Home Assistant.
 
 Manual: copy `custom_components/pvvx_ota` into `<config>/custom_components/` and restart.
 

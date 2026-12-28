@@ -3,15 +3,17 @@ name: Upstream
 # Early warning, not a gate: the suite against newer Home Assistant than requirements_test.txt pins. Runs weekly and on
 # demand only, never on push or pull_request, so it cannot block normal CI. Each variant is its own job and fails alone.
 #
-# * stable: the newest released pytest-homeassistant-custom-component with the Home Assistant it pins (the test helper
-#   can lag a release or two behind Home Assistant). Must pass: its failure fails the run.
-# * latest: the newest Home Assistant release on PyPI, installed over the helper's pin. Skipped while the helper already
-#   pins it. Often fails while the helper lags (it needs the matching release); that is shown, not hidden.
-# * beta:   the newest Home Assistant pre-release, only while it is newer than the newest release; otherwise skipped.
-# * dev:    Home Assistant's `dev` branch from GitHub. Heavy and the least stable.
+# The test package is pytest-homeassistant from Home Assistant core (the old pytest-homeassistant-custom-component is
+# discontinued). Its version is the Home Assistant version, and its `bluetooth` extra pins the Bluetooth libraries that
+# release ships (bleak and dbus-fast, which the extra leaves out, come from Home Assistant's bluetooth manifest), so every variant installs a combination a real Home Assistant has. Never install those libraries unpinned
+# on top: that is a combination nobody runs, and it broke this workflow once (habluetooth 10 under Home Assistant 2026.10).
 #
-# latest, beta and dev may fail without failing the run (continue-on-error), so every variant writes a line to the job
-# summary and a failure raises an error annotation: open the run's summary page to see them all at a glance.
+# * stable: the newest Home Assistant release. Must pass: its failure fails the run.
+# * beta:   the newest Home Assistant pre-release, only while it is newer than the newest release; otherwise skipped.
+# * dev:    Home Assistant's `dev` branch from GitHub with the test package of the same branch. Heavy and the least stable.
+#
+# beta and dev may fail without failing the run (continue-on-error), so every variant writes a line to the job summary and
+# a failure raises an error annotation: open the run's summary page to see them all at a glance.
 # scripts/upstream_ha.py picks the version and verifies that exactly that one was installed.
 
 on:
@@ -30,32 +32,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [stable, latest, beta, dev]
+        variant: [stable, beta, dev]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - name: Install the newest test helper, not the pinned requirements
-        run: |
-          pip install pytest-homeassistant-custom-component
-          # the Bluetooth libraries Home Assistant's bluetooth component needs (requirements_test.txt lists them, unpinned here)
-          pip install bleak-retry-connector bluetooth-adapters bluetooth-auto-recovery bluetooth-data-tools dbus-fast habluetooth aiousbwatcher serialx pytest-cov
       - name: Pick the Home Assistant version
         id: pick
         shell: bash
         run: |
           set -o pipefail
+          pip install packaging
           python scripts/upstream_ha.py select "${{ matrix.variant }}" | tee -a "$GITHUB_OUTPUT"
-      - name: Install Home Assistant ${{ matrix.variant }}
-        if: steps.pick.outputs.skip == '' && steps.pick.outputs.spec != ''
-        run: pip install --upgrade "${{ steps.pick.outputs.spec }}"  # the helper pins another version: pip reports that conflict as a warning, the install still happens
+      - name: Install Home Assistant dev first (its test package leaves the version open)
+        if: steps.pick.outputs.override != ''
+        run: pip install "${{ steps.pick.outputs.override }}"
+      - name: Install the test package (it pins Home Assistant and the Bluetooth libraries)
+        if: steps.pick.outputs.skip == ''
+        run: pip install "${{ steps.pick.outputs.spec }}" pytest-cov pytest-timeout
+      - name: Install bleak and dbus-fast as Home Assistant's bluetooth manifest asks (the package's extra leaves them out)
+        if: steps.pick.outputs.skip == ''
+        run: pip install "$(python scripts/upstream_ha.py manifest-requirement bluetooth bleak)" "$(python scripts/upstream_ha.py manifest-requirement bluetooth dbus-fast)"
       - name: Check that the intended Home Assistant is installed
         if: steps.pick.outputs.skip == ''
         run: python scripts/upstream_ha.py verify "${{ steps.pick.outputs.expect }}"
       - name: Versions under test
         if: steps.pick.outputs.skip == ''
-        run: pip list 2>/dev/null | grep -iE "^(homeassistant|pytest-homeassistant-custom-component|habluetooth|bleak|bleak-retry-connector|httpx2?) "
+        run: pip list 2>/dev/null | grep -iE "^(homeassistant|pytest-homeassistant|habluetooth|bleak|bleak-retry-connector|httpx2?) "
       - name: pytest
         id: tests
         if: steps.pick.outputs.skip == ''

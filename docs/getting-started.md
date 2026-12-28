@@ -4,14 +4,14 @@ A short path from nothing to your first firmware update. Back to the [README](..
 
 ## Before you start
 
-* Home Assistant **2026.10.0** or newer, with the BTHome integration receiving your sensor (the pvvx firmware advertises in the BTHome format by default).
+* Home Assistant **2026.11.0** or newer, with the BTHome integration receiving your sensor (the pvvx firmware advertises in the BTHome format by default).
 * An **ESPHome Bluetooth proxy** with active connections (ESPHome 2026.10 or newer is recommended for fast flashes), or a local Bluetooth adapter that can connect. Keep the sensor close to the proxy: better than about -75 dBm.
 * **pvvx custom firmware already on the sensor.** A sensor with stock Xiaomi firmware needs its first flash with the pvvx [web flasher](https://pvvx.github.io/ATC_MiThermometer/TelinkMiFlasher.html); after that this integration can update it. Firmware 4.2 to 5.9 gets the full settings, other versions only the update entity ([supported devices](supported-devices.md)).
 * A sensor **without a PIN**. PIN sensors are experimental, see [PIN-protected sensors](pin-sensors.md).
 
 ## Install
 
-Follow the [Install section of the README](../README.md#install) (Marketplace, HACS or manual).
+Follow the [Install section of the README](../README.md#install) (Marketplace or manual).
 
 ## Add the sensor
 
