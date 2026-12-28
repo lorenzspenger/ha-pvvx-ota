@@ -22,4 +22,4 @@ Which bits mean what on each board: [display-layouts.md](display-layouts.md). Mo
 ## Bluetooth
 
 * An ESPHome Bluetooth proxy with active connections (ESPHome 2026.10 or newer is recommended), or a local adapter that can connect.
-* Home Assistant 2026.10.0 or newer.
+* Home Assistant 2026.11.0 or newer.

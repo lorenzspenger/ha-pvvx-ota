@@ -13,7 +13,7 @@ The integration updates and configures [pvvx ATC_MiThermometer](https://github.c
 
 ## Requirements
 
-* Home Assistant 2026.10.0 or newer.
+* Home Assistant 2026.11.0 or newer.
 * An ESPHome Bluetooth proxy with active connections (ESPHome 2026.10 or newer is recommended for fast flashes) or a local adapter that can connect. Keep the sensor close to the proxy: better than about -75 dBm.
 * pvvx custom firmware already on the sensor. The first flash from stock firmware needs the [web flasher](https://pvvx.github.io/ATC_MiThermometer/TelinkMiFlasher.html).
 * Firmware 4.2 to 5.9 gets the full settings ([version-layouts.md](version-layouts.md)); other versions get the update entity only. Boards: [supported-devices.md](supported-devices.md) and [display-layouts.md](display-layouts.md).
