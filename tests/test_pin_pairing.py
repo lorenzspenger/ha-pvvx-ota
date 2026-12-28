@@ -135,6 +135,7 @@ async def test_flow_asks_for_the_pin_pairs_and_stores_it(hass: HomeAssistant, en
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
         assert r["type"] is FlowResultType.FORM and r["step_id"] == "pin"
         r = await submit(hass, r["flow_id"], SECRET_PIN)
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.CREATE_ENTRY
     assert r["data"][CONF_PIN] == SECRET_PIN and r["data"][CONF_PIN_BONDED] is True
     assert r["data"][CONF_BONDED_SCANNER] == PROXY
@@ -156,6 +157,7 @@ async def test_flow_wrong_pin_can_be_retried(hass: HomeAssistant, enable_bluetoo
         r = await submit(hass, r["flow_id"], 111111)
         assert r["type"] is FlowResultType.FORM and r["errors"] == {"base": "pin_wrong"}
         r = await submit(hass, r["flow_id"], SECRET_PIN)
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -419,6 +421,7 @@ async def test_reauth_asks_for_the_pin_pairs_and_updates_the_entry(hass: HomeAss
         patch("custom_components.pvvx_ota.async_setup_entry", return_value=True),
     ):
         r = await submit(hass, r["flow_id"], SECRET_PIN)
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "reauth_successful"
     assert entry.data[CONF_PIN] == SECRET_PIN and entry.data[CONF_BONDED_SCANNER] == PROXY
     assert entry.data[CONF_PIN_BONDED] is True
@@ -443,6 +446,7 @@ async def test_reauth_wrong_pin_or_no_pairing_proxy_shows_errors_and_can_retry(h
         r = await submit(hass, r["flow_id"], 111111)
         assert r["errors"] == {"base": "pin_wrong"}  # the sensor still refuses
         r = await submit(hass, r["flow_id"], SECRET_PIN)
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.ABORT and entry.data[CONF_PIN] == SECRET_PIN
 
 
@@ -471,6 +475,7 @@ async def test_reconfigure_stores_the_pin_of_a_bonded_sensor(hass: HomeAssistant
         patch("custom_components.pvvx_ota.async_setup_entry", return_value=True),
     ):
         r = await submit(hass, r["flow_id"], SECRET_PIN)
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "reconfigure_successful"
     assert entry.data[CONF_PIN] == SECRET_PIN
 
@@ -491,6 +496,7 @@ async def test_reconfigure_with_an_update_listener_reloads_without_the_ha_warnin
         patch.object(hass.config_entries, "async_schedule_reload") as reload,
     ):
         r = await submit(hass, r["flow_id"], SECRET_PIN)
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "reconfigure_successful"
     assert entry.data[CONF_PIN] == SECRET_PIN and entry.data[CONF_ADDRESS] == MAC
     reload.assert_called_once_with(entry.entry_id)
@@ -523,6 +529,7 @@ async def test_reconfigure_pairs_a_sensor_that_got_its_pin_after_it_was_added(
         patch("custom_components.pvvx_ota.async_setup_entry", return_value=True),
     ):
         r = await submit(hass, r["flow_id"], SECRET_PIN)
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "reconfigure_successful"
     assert entry.data[CONF_PIN] == SECRET_PIN and entry.data[CONF_PIN_BONDED] is True
     assert entry.data[CONF_BONDED_SCANNER] == PROXY
@@ -565,6 +572,7 @@ async def test_reconfigure_pairs_when_the_sensor_refuses_a_plain_read_without_an
         patch("custom_components.pvvx_ota.async_setup_entry", return_value=True),
     ):
         r = await submit(hass, r["flow_id"], SECRET_PIN)
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "reconfigure_successful"
     assert entry.data[CONF_PIN] == SECRET_PIN and entry.data[CONF_PIN_BONDED] is True
     assert kwargs[0] == {} and kwargs[1] == {"encrypt": True, "bonded_scanner": PROXY}
@@ -870,6 +878,7 @@ async def test_pairing_without_a_passkey_prompt_is_named_in_the_flow(hass: HomeA
         r = await submit(hass, r["flow_id"], SECRET_PIN)
         assert r["errors"] == {"base": "pair_no_passkey"}
         r = await submit(hass, r["flow_id"], SECRET_PIN)
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -916,6 +925,7 @@ async def test_second_failed_pairing_leaves_a_repair_issue_that_goes_when_the_se
             issue.translation_placeholders["address"],
         ) == ("ATC_000001 (00:00:01)", MAC)
         r = await submit(hass, r["flow_id"], SECRET_PIN)
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.CREATE_ENTRY
     assert issues.async_get_issue(DOMAIN, f"pin_pairing_failed_{MAC}") is None  # gone once the sensor is added
 
@@ -1013,6 +1023,7 @@ async def test_the_progress_step_shows_while_the_pairing_runs(hass: HomeAssistan
         release.set()
         await hass.async_block_till_done()
         r = await hass.config_entries.flow.async_configure(r["flow_id"])
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -1591,6 +1602,7 @@ async def test_a_flow_that_creates_the_entry_keeps_its_bond(hass: HomeAssistant,
         after_delay(hass)
         await hass.async_block_till_done()
         await asyncio.sleep(0.2)
+        await hass.async_block_till_done()  # the reload a reauth/reconfigure schedules must end under the patch
     assert r["type"] is FlowResultType.CREATE_ENTRY
     assert calls == []
 

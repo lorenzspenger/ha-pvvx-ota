@@ -2,9 +2,8 @@
 
 Usage:
     python scripts/upstream_ha.py select VARIANT   print `key=value` lines (for $GITHUB_OUTPUT): `spec` (the
-                                                   pip requirement of the test package), `pre` (`--pre` when it is a
-                                                   pre-release), `override` (a Home Assistant to install first, for
-                                                   dev only), `expect` (the version that must then be installed, `dev`
+                                                   pip requirement of the test package), `override` (a Home
+                                                   Assistant to install first, for dev only), `expect` (the version that must then be installed, `dev`
                                                    for the dev branch) and `skip` (a reason, empty when the variant runs)
     python scripts/upstream_ha.py verify EXPECT    fail unless the installed Home Assistant is EXPECT
     python scripts/upstream_ha.py manifest-requirement COMPONENT NAME
@@ -12,8 +11,8 @@ Usage:
                                                    installed Home Assistant's manifest of COMPONENT
 
 The test package is `pytest-homeassistant` from Home Assistant core: its version is the Home Assistant version, and with
-its `bluetooth` extra it pins the Bluetooth libraries that release ships (plus `dbus-fast`, which the workflow adds). The
-combination is therefore always one a real install has. Nothing is installed over those pins.
+its `bluetooth` extra it pins the Bluetooth libraries that release ships (plus `bleak` and `dbus-fast`, which its extra leaves out and the
+workflow adds from Home Assistant's bluetooth manifest). The combination is therefore always one a real install has. Nothing is installed over those pins.
 
 Variants: stable (the newest release), beta (the newest pre-release, only while it is newer than the newest release),
 dev (the `dev` branch of Home Assistant with the test package of the same branch).
@@ -40,13 +39,12 @@ def pypi_versions(package: str = "pytest-homeassistant") -> list[Version]:
 def select(variant: str) -> dict[str, str]:
     versions = [v for v in pypi_versions() if v >= Version("2026.11")]  # 0.1.x were placeholders
     newest_release = max(v for v in versions if not v.is_prerelease)
-    plain = {"pre": "", "override": ""}
+    plain = {"override": ""}
     if variant == "stable":
         return {"spec": f"{PACKAGE}=={newest_release}", "expect": str(newest_release), "skip": "", **plain}
     if variant == "dev":
         return {
             "spec": f"{PACKAGE} @ {CORE}@dev#subdirectory=packages/pytest-homeassistant",
-            "pre": "",
             "override": f"homeassistant @ {CORE}@dev",
             "expect": "dev",
             "skip": "",
@@ -60,7 +58,7 @@ def select(variant: str) -> dict[str, str]:
                 "skip": f"no Home Assistant beta is out; the newest release is {newest_release}",
                 **plain,
             }
-        return {"spec": f"{PACKAGE}=={newest}", "pre": "--pre", "expect": str(newest), "skip": "", "override": ""}
+        return {"spec": f"{PACKAGE}=={newest}", "expect": str(newest), "skip": "", "override": ""}
     raise SystemExit(f"unknown variant {variant!r}")
 
 

@@ -5,7 +5,7 @@ name: Upstream
 #
 # The test package is pytest-homeassistant from Home Assistant core (the old pytest-homeassistant-custom-component is
 # discontinued). Its version is the Home Assistant version, and its `bluetooth` extra pins the Bluetooth libraries that
-# release ships, so every variant installs a combination a real Home Assistant has. Never install those libraries unpinned
+# release ships (bleak and dbus-fast, which the extra leaves out, come from Home Assistant's bluetooth manifest), so every variant installs a combination a real Home Assistant has. Never install those libraries unpinned
 # on top: that is a combination nobody runs, and it broke this workflow once (habluetooth 10 under Home Assistant 2026.10).
 #
 # * stable: the newest Home Assistant release. Must pass: its failure fails the run.
@@ -50,10 +50,10 @@ jobs:
         run: pip install "${{ steps.pick.outputs.override }}"
       - name: Install the test package (it pins Home Assistant and the Bluetooth libraries)
         if: steps.pick.outputs.skip == ''
-        run: pip install ${{ steps.pick.outputs.pre }} "${{ steps.pick.outputs.spec }}" pytest-cov pytest-timeout
-      - name: Install dbus-fast as Home Assistant's bluetooth manifest asks (the package's extra leaves it out)
+        run: pip install "${{ steps.pick.outputs.spec }}" pytest-cov pytest-timeout
+      - name: Install bleak and dbus-fast as Home Assistant's bluetooth manifest asks (the package's extra leaves them out)
         if: steps.pick.outputs.skip == ''
-        run: pip install "$(python scripts/upstream_ha.py manifest-requirement bluetooth dbus-fast)"
+        run: pip install "$(python scripts/upstream_ha.py manifest-requirement bluetooth bleak)" "$(python scripts/upstream_ha.py manifest-requirement bluetooth dbus-fast)"
       - name: Check that the intended Home Assistant is installed
         if: steps.pick.outputs.skip == ''
         run: python scripts/upstream_ha.py verify "${{ steps.pick.outputs.expect }}"

@@ -1,7 +1,8 @@
 pytest-homeassistant-custom-component==0.13.375  # pins homeassistant 2026.10.4
 ruff==0.17.6
-# Home Assistant's bluetooth + usb component requirements, at the versions the tests were last run with. Dependabot
-# ignores them (see .github/dependabot.yml): they move together with the pinned Home Assistant, never one by one
+# Home Assistant's bluetooth + usb component requirements, at the versions the tests were last run with (near, not always
+# equal to, what the pinned Home Assistant's manifests ask for). Dependabot ignores them (see .github/dependabot.yml): they
+# move together with the pinned Home Assistant, never one by one
 bleak-retry-connector==4.7.1
 bluetooth-adapters==2.4.0
 bluetooth-auto-recovery==1.6.4
