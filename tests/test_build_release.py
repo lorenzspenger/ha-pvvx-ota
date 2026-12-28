@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+import custom_components.pvvx_ota  # noqa: F401  (the autouse fixtures patch it, also when this file runs alone)
+
 ROOT = Path(__file__).parent.parent
 _spec = importlib.util.spec_from_file_location("build_release", ROOT / "scripts/build_release.py")
 build_release = importlib.util.module_from_spec(_spec)
