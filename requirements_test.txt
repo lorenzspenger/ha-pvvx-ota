@@ -1,5 +1,5 @@
 pytest-homeassistant[bluetooth]==2026.11.3  # Home Assistant's own test package; pins homeassistant 2026.11.3 (our tested minimum line) and its Bluetooth libraries
-ruff==0.17.6
+ruff==0.17.8
 # What Home Assistant's bluetooth manifest asks for and the package's `bluetooth` extra leaves out
 bleak==3.0.2
 dbus-fast==5.0.22
