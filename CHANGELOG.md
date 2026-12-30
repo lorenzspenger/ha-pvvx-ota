@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.0-beta.2
 
 - Home Assistant 2026.11 or newer is now required.
 - **You get the firmware build that was checked.** With *Offer unverified firmware* off, *Install*, *Reflash firmware*, `flash_latest` and *Update all* now flash the checked build; with it on, pvvx's current one. Naming a version gives the checked build.
