@@ -643,9 +643,9 @@ async def test_status_congestion_drains_retries_and_throttles_window(monkeypatch
     fw = image(600)
     result = await ota.flash(c, fw)
     n = -(-len(fw) // 16)
-    assert c.marker_sent and result["blocks"] == n and result["status_every"] == 2
+    assert c.marker_sent and result["blocks"] == n and result["status_every"] == 4
     assert len(c.writes) == 2 + n + 1  # every block sent exactly once
-    congested_logs = [r for r in caplog.records if r.getMessage().startswith("OTA link congested")]
+    congested_logs = [r for r in caplog.records if r.getMessage().startswith("OTA transfer throttled")]
     assert len(congested_logs) == 2
     assert congested_logs[0].levelname == "INFO" and congested_logs[1].levelname == "DEBUG"
 
@@ -690,7 +690,7 @@ async def test_write_congestion_on_no_rsp_throttles_without_resending_while_rsp_
     fw = image(400)
     result = await ota.flash(c, fw)
     n = -(-len(fw) // 16)
-    assert c.marker_sent and c.tripped and result["status_every"] == 4
+    assert c.marker_sent and c.tripped and result["status_every"] == 6
     assert len(c.writes) == 2 + n + 1
 
     class CongestedRspWrite(FakeClient):
@@ -715,11 +715,16 @@ async def test_status_read_retries_once_on_transient_timeout_while_connected(mon
             self.calls += 1
             if self.calls == 1:
                 await asyncio.sleep(1)
-            return bytearray([0])
+            return await super().read_gatt_char(char)
 
     c = OneTimeout()
-    assert await ota._status(c, 0.01, "transient") is False
+    assert await ota._status(c, 0.01, "transient") is True
     assert c.calls == 2
+
+    flashing = OneTimeout()
+    fw = image(400)
+    result = await ota.flash(flashing, fw, write_timeout=0.02)
+    assert flashing.marker_sent and flashing.calls >= 2 and result["status_every"] == 6
 
     class TwoTimeouts(FakeClient):
         def __init__(self):
@@ -740,3 +745,79 @@ async def test_status_read_retries_once_on_transient_timeout_while_connected(mon
     with pytest.raises(ota.OtaTimeout, match="status read timed out"):
         await ota._status(disconnected, 0.01, "disconnected")
     assert disconnected.calls == 1
+
+
+def _fake_clock_asyncio(now_box: list[float]) -> SimpleNamespace:
+    real_loop = asyncio.get_running_loop()
+
+    async def fake_sleep(dt: float) -> None:
+        now_box[0] += dt
+
+    fake_loop = SimpleNamespace(time=lambda: now_box[0], create_future=real_loop.create_future)
+    return SimpleNamespace(
+        timeout=asyncio.timeout,
+        Future=asyncio.Future,
+        AbstractEventLoop=asyncio.AbstractEventLoop,
+        sleep=fake_sleep,
+        get_running_loop=lambda: fake_loop,
+    )
+
+
+@pytest.mark.parametrize("mode", ["status_delay", "write_delay"])
+@pytest.mark.parametrize("where", ["status", "write"])
+async def test_early_congestions_on_52_blocks_per_s_link_do_not_trip_slow_probe(monkeypatch, mode, where):
+    now = [0.0]
+    monkeypatch.setattr(ota, "asyncio", _fake_clock_asyncio(now))
+
+    class Link52(FakeClient):
+        def __init__(self):
+            super().__init__()
+            self.data_writes = 0
+            self.data_reads = 0
+            self.faults = 0
+
+        async def write_gatt_char(self, char, data, response):
+            if char == ota.OTA_CHAR and not response and not self.marker_sent:
+                if mode == "write_delay":
+                    now[0] += 1 / 52.0
+                self.data_writes += 1
+                if where == "write" and self.data_writes in (4, 10, 16, 22):
+                    self.faults += 1
+                    # L2CAP accepted the PDU before reporting GATT_CONGESTED
+                    await super().write_gatt_char(char, data, response)
+                    raise _congested_error()
+            await super().write_gatt_char(char, data, response)
+
+        async def read_gatt_char(self, char):
+            if not self.marker_sent:
+                if mode == "status_delay":
+                    now[0] += 8 / 52.0
+                self.data_reads += 1
+                if where == "status" and self.data_reads in (1, 3, 5, 7):
+                    self.faults += 1
+                    raise _congested_error()
+            return await super().read_gatt_char(char)
+
+    c = Link52()
+    fw = image(4000)
+    result = await ota.flash(c, fw)
+    n = -(-len(fw) // 16)
+    assert c.marker_sent and c.faults == 4
+    assert result["blocks"] == n and result["status_every"] == ota.CONGESTED_MIN_WINDOW
+    assert len(c.writes) == 2 + n + 1
+
+
+async def test_slow_link_probe_still_stops_genuinely_slow_10_blocks_per_s_link(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(ota, "asyncio", _fake_clock_asyncio(now))
+
+    class Link10(FakeClient):
+        async def read_gatt_char(self, char):
+            if not self.marker_sent:
+                now[0] += 8 / 10.0
+            return await super().read_gatt_char(char)
+
+    c = Link10()
+    with pytest.raises(ota.OtaSlowLink, match=r"link too slow"):
+        await ota.flash(c, image(4000))
+    assert not c.marker_sent

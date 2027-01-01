@@ -28,8 +28,10 @@ OTA_STATUS_EVERY = 8
 # ESP-IDF Bluedroid returns GATT_CONGESTED (143) when L2CAP TX buffers fill on a shared proxy: drain and throttle
 # rather than failing the flash or re-sending already-enqueued NO_RSP writes.
 CONGESTED_DRAIN = 0.25
-CONGESTED_PACE_STEP = 0.015
-CONGESTED_PACE_MAX = 0.06
+CONGESTED_MIN_WINDOW = 4
+CONGESTED_WINDOW_STEP = 2
+CONGESTED_PACE_STEP = 0.005
+CONGESTED_PACE_MAX = 0.02
 CONGESTED_STATUS_RETRIES = 3
 SLOW_BLOCKS_PER_S = (
     15.0  # below this rate (normal: 60 and more) a flash is not worth the battery: stopped before the end marker
@@ -370,7 +372,7 @@ async def _status(client: GattClient, wt: float, where: str) -> bool:
         if st and st[0]:
             msg = OTA_ERRORS[st[0]] if st[0] < len(OTA_ERRORS) else str(st[0])
             raise OtaDeviceError(f"OTA error {where}: {msg}")
-        return congested > 0
+        return congested > 0 or timed_out
 
 
 async def _release_link(client: GattClient) -> None:
@@ -639,7 +641,7 @@ async def _flash(
     t_start = loop.time()
     timing, probe = _Timing(t_start, total, since_connect), _SlowLinkProbe(t_start)
     win = status_every
-    min_win = min(2, status_every)
+    min_win = min(CONGESTED_MIN_WINDOW, status_every)
     pace = 0.0
     in_win = 0
     throttled = False
@@ -647,10 +649,10 @@ async def _flash(
     def throttle() -> None:
         nonlocal win, pace, throttled
         pace = min(pace + CONGESTED_PACE_STEP, CONGESTED_PACE_MAX)
-        win = max(min_win, win // 2)
+        win = max(min_win, win - CONGESTED_WINDOW_STEP)
         _LOGGER.log(
             logging.DEBUG if throttled else logging.INFO,
-            "OTA link congested (%s); throttling to status every %s blocks, %.0f ms pace",
+            "OTA transfer throttled (%s): status every %s blocks, %.0f ms pace",
             since_connect(),
             win,
             pace * 1000,
